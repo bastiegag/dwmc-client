@@ -1,4 +1,4 @@
-# Dude, Where's My Cash? Web
+# Dude, Where's My Cash?
 
 ![Node.js](https://img.shields.io/badge/Node.js-24.x-339933?logo=node.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3.1-61DAFB?logo=react&logoColor=white)
