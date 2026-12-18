@@ -1,0 +1,62 @@
+# Dependencies
+node_modules
+
+# Build outputs
+dist
+dist-ssr
+storybook-static
+.vercel
+
+# Test outputs
+coverage
+playwright-report
+test-results
+reports
+.cache
+.tmp
+.temp
+tmp
+temp
+*.lcov
+*.tap
+*.junit.xml
+*.tmp
+*.temp
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# TypeScript
+*.tsbuildinfo
+
+# Husky
+.husky/_
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea
+.vscode/*
+!.vscode/extensions.json
+.env*
+!.env.example
+
+# SSL certificates
+.cert/
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer

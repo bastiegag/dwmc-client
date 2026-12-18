@@ -1,0 +1,52 @@
+*[data-disabled='true'] {
+    @apply cursor-not-allowed opacity-50;
+}
+*[aria-invalid='true'] {
+    @apply border-2 border-destructive;
+}
+*[aria-invalid='true']:focus-visible {
+    @apply ring-destructive/25;
+}
+
+@utility bg-gradient {
+    background-image: linear-gradient(
+        0deg,
+        var(--color-lavender-500) 0%,
+        var(--color-teal-500) 100%
+    );
+}
+
+@keyframes progress-stripe {
+    from {
+        background-position: 0 0;
+    }
+    to {
+        background-position: 22px 0;
+    }
+}
+
+.progress-stripe {
+    position: relative;
+    overflow: hidden;
+}
+
+.progress-stripe::after {
+    position: absolute;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+        45deg,
+        transparent 0 8px,
+        color-mix(in srgb, var(--background) 15%, transparent) 8px 16px
+    );
+    background-size: 22px 22px;
+    content: '';
+    pointer-events: none;
+    animation: progress-stripe 1.2s linear infinite;
+    z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-stripe::after {
+        animation: none;
+    }
+}

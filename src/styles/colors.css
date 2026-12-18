@@ -1,0 +1,293 @@
+@theme static {
+    --color-neutral-50: oklch(97.6% 0.005 170);
+    --color-neutral-100: oklch(94% 0.008 210);
+    --color-neutral-200: oklch(89% 0.014 220);
+    --color-neutral-300: oklch(82% 0.023 225);
+    --color-neutral-400: oklch(72% 0.035 230);
+    --color-neutral-500: oklch(62% 0.04 235);
+    --color-neutral-600: oklch(53% 0.043 240);
+    --color-neutral-700: oklch(45% 0.044 245);
+    --color-neutral-800: oklch(37% 0.045 250);
+    --color-neutral-900: oklch(30.6% 0.042 256); /* #213044 */
+    --color-neutral-950: oklch(22% 0.035 256);
+
+    /* Lavender - Primary */
+    --color-lavender-50: oklch(97% 0.018 319);
+    --color-lavender-100: oklch(93% 0.038 319);
+    --color-lavender-200: oklch(87% 0.068 319);
+    --color-lavender-300: oklch(81% 0.096 319);
+    --color-lavender-400: oklch(75% 0.119 319);
+    --color-lavender-500: oklch(68% 0.137 319); /* #bc7bcd */
+    --color-lavender-600: oklch(61% 0.143 319);
+    --color-lavender-700: oklch(53% 0.132 319);
+    --color-lavender-800: oklch(45% 0.108 319);
+    --color-lavender-900: oklch(37% 0.081 319);
+    --color-lavender-950: oklch(25% 0.055 319);
+
+    /* Teal - Secondary */
+    --color-teal-50: oklch(97% 0.02 200);
+    --color-teal-100: oklch(93% 0.04 200);
+    --color-teal-200: oklch(87% 0.066 200);
+    --color-teal-300: oklch(81% 0.088 200);
+    --color-teal-400: oklch(75% 0.106 200);
+    --color-teal-500: oklch(69% 0.118 200); /* #00b1b8 */
+    --color-teal-600: oklch(62% 0.112 200);
+    --color-teal-700: oklch(54% 0.099 200);
+    --color-teal-800: oklch(46% 0.082 200);
+    --color-teal-900: oklch(38% 0.064 200);
+    --color-teal-950: oklch(26% 0.043 200);
+
+    /* Red - Destructive*/
+    --color-red-50: oklch(97% 0.015 24);
+    --color-red-100: oklch(93% 0.035 24);
+    --color-red-200: oklch(87% 0.07 24);
+    --color-red-300: oklch(81% 0.115 24);
+    --color-red-400: oklch(75% 0.165 24);
+    --color-red-500: oklch(70% 0.194 24);
+    --color-red-600: oklch(62% 0.2 24);
+    --color-red-700: oklch(53% 0.18 24);
+    --color-red-800: oklch(45% 0.145 24);
+    --color-red-900: oklch(37% 0.11 24);
+    --color-red-950: oklch(25% 0.07 24);
+
+    /* Green - Success */
+    --color-green-50: oklch(97% 0.02 166);
+    --color-green-100: oklch(93% 0.045 166);
+    --color-green-200: oklch(87% 0.08 166);
+    --color-green-300: oklch(81% 0.115 166);
+    --color-green-400: oklch(75% 0.14 166);
+    --color-green-500: oklch(69% 0.145 166);
+    --color-green-600: oklch(61% 0.14 166);
+    --color-green-700: oklch(53% 0.12 166);
+    --color-green-800: oklch(45% 0.1 166);
+    --color-green-900: oklch(37% 0.078 166);
+    --color-green-950: oklch(25% 0.05 166);
+
+    /* Yellow - Warning */
+    --color-yellow-50: oklch(98% 0.02 75);
+    --color-yellow-100: oklch(95% 0.05 75);
+    --color-yellow-200: oklch(90% 0.09 75);
+    --color-yellow-300: oklch(85% 0.13 75);
+    --color-yellow-400: oklch(80% 0.16 75);
+    --color-yellow-500: oklch(77% 0.165 75);
+    --color-yellow-600: oklch(69% 0.16 75);
+    --color-yellow-700: oklch(59% 0.14 75);
+    --color-yellow-800: oklch(49% 0.115 75);
+    --color-yellow-900: oklch(40% 0.09 75);
+    --color-yellow-950: oklch(27% 0.06 75);
+
+    /* Blue - Info */
+    --color-blue-50: oklch(97% 0.02 235);
+    --color-blue-100: oklch(93% 0.045 235);
+    --color-blue-200: oklch(87% 0.08 235);
+    --color-blue-300: oklch(81% 0.12 235);
+    --color-blue-400: oklch(75% 0.155 235);
+    --color-blue-500: oklch(70% 0.168 235);
+    --color-blue-600: oklch(62% 0.165 235);
+    --color-blue-700: oklch(53% 0.145 235);
+    --color-blue-800: oklch(45% 0.12 235);
+    --color-blue-900: oklch(37% 0.09 235);
+    --color-blue-950: oklch(25% 0.06 235);
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+
+    --color-default: var(--default);
+    --color-default-background: var(--default-background);
+    --color-default-foreground: var(--default-foreground);
+    --color-default-border: var(--default-border);
+    --color-default-hover: var(--default-hover);
+
+    --color-primary: var(--primary);
+    --color-primary-background: var(--primary-background);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary-border: var(--primary-border);
+    --color-primary-hover: var(--primary-hover);
+
+    --color-secondary: var(--secondary);
+    --color-secondary-background: var(--secondary-background);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary-border: var(--secondary-border);
+    --color-secondary-hover: var(--secondary-hover);
+
+    --color-destructive: var(--destructive);
+    --color-destructive-background: var(--destructive-background);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-destructive-border: var(--semantic-destructive-border);
+    --color-destructive-hover: var(--destructive-hover);
+
+    --color-warning: var(--warning);
+    --color-warning-background: var(--warning-background);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-warning-border: var(--semantic-warning-border);
+    --color-warning-hover: var(--warning-hover);
+
+    --color-success: var(--success);
+    --color-success-background: var(--success-background);
+    --color-success-foreground: var(--success-foreground);
+    --color-success-border: var(--semantic-success-border);
+    --color-success-hover: var(--success-hover);
+
+    --color-info: var(--info);
+    --color-info-background: var(--info-background);
+    --color-info-foreground: var(--info-foreground);
+    --color-info-border: var(--semantic-info-border);
+    --color-info-hover: var(--info-hover);
+
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-default: var(--default);
+    --color-default-foreground: var(--default-foreground);
+
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted-border: var(--muted-border);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-link: var(--link);
+    --color-link-hover: var(--link-hover);
+
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+}
+
+:root,
+.light {
+    --background: var(--color-neutral-50);
+    --foreground: var(--color-neutral-900);
+
+    --default: var(--color-neutral-500);
+    --default-background: var(--color-neutral-100);
+    --default-foreground: var(--color-neutral-950);
+    --default-border: var(--color-neutral-700);
+    --default-hover: var(--color-neutral-400);
+
+    --primary: var(--color-lavender-500);
+    --primary-background: var(--color-lavender-50);
+    --primary-foreground: var(--color-neutral-950);
+    --primary-border: var(--color-lavender-700);
+    --primary-hover: var(--color-lavender-400);
+
+    --secondary: var(--color-teal-500);
+    --secondary-background: var(--color-teal-50);
+    --secondary-foreground: var(--color-teal-950);
+    --secondary-border: var(--color-teal-800);
+    --secondary-hover: var(--color-teal-400);
+
+    --destructive: var(--color-red-500);
+    --destructive-background: var(--color-red-50);
+    --destructive-foreground: var(--color-red-950);
+    --destructive-border: var(--color-red-700);
+    --destructive-hover: var(--color-red-400);
+    --semantic-destructive-border: var(--color-red-700);
+
+    --warning: var(--color-yellow-500);
+    --warning-background: var(--color-yellow-50);
+    --warning-foreground: var(--color-yellow-950);
+    --warning-border: var(--color-yellow-800);
+    --warning-hover: var(--color-yellow-400);
+    --semantic-warning-border: var(--color-yellow-800);
+
+    --success: var(--color-green-500);
+    --success-background: var(--color-green-50);
+    --success-foreground: var(--color-green-950);
+    --success-border: var(--color-green-700);
+    --success-hover: var(--color-green-400);
+    --semantic-success-border: var(--color-green-700);
+
+    --info: var(--color-blue-500);
+    --info-background: var(--color-blue-50);
+    --info-foreground: var(--color-blue-950);
+    --info-border: var(--color-blue-700);
+    --info-hover: var(--color-blue-400);
+    --semantic-info-border: var(--color-blue-700);
+
+    --muted: var(--color-neutral-100);
+    --muted-foreground: var(--color-neutral-600);
+    --muted-border: var(--color-neutral-200);
+    --accent: var(--color-neutral-100);
+    --accent-foreground: var(--color-neutral-900);
+    --link: var(--color-lavender-700);
+    --link-hover: var(--color-lavender-500);
+
+    --card: var(--color-white);
+    --card-foreground: var(--color-neutral-900);
+    --popover: var(--color-white);
+    --popover-foreground: var(--color-neutral-900);
+
+    --border: var(--color-neutral-300);
+    --input: var(--color-neutral-100);
+    --ring: var(--color-neutral-400);
+}
+
+.dark {
+    --background: var(--color-neutral-900);
+    --foreground: var(--color-neutral-50);
+
+    --default: var(--color-neutral-500);
+    --default-background: var(--color-neutral-950);
+    --default-foreground: var(--color-neutral-950);
+    --default-border: var(--color-neutral-400);
+    --default-hover: var(--color-neutral-400);
+
+    --primary: var(--color-lavender-500);
+    --primary-background: var(--color-lavender-950);
+    --primary-foreground: var(--color-neutral-950);
+    --primary-border: var(--color-lavender-400);
+    --primary-hover: var(--color-lavender-400);
+
+    --secondary: var(--color-teal-500);
+    --secondary-background: var(--color-teal-950);
+    --secondary-foreground: var(--color-teal-950);
+    --secondary-border: var(--color-teal-500);
+    --secondary-hover: var(--color-teal-400);
+
+    --destructive: var(--color-red-500);
+    --destructive-background: var(--color-red-950);
+    --destructive-foreground: var(--color-red-950);
+    --destructive-border: var(--color-red-400);
+    --destructive-hover: var(--color-red-400);
+    --semantic-destructive-border: var(--color-red-400);
+
+    --warning: var(--color-yellow-500);
+    --warning-background: var(--color-yellow-950);
+    --warning-foreground: var(--color-yellow-950);
+    --warning-border: var(--color-yellow-500);
+    --warning-hover: var(--color-yellow-400);
+    --semantic-warning-border: var(--color-yellow-500);
+
+    --success: var(--color-green-500);
+    --success-background: var(--color-green-950);
+    --success-foreground: var(--color-green-950);
+    --success-border: var(--color-green-500);
+    --success-hover: var(--color-green-400);
+    --semantic-success-border: var(--color-green-500);
+
+    --info: var(--color-blue-500);
+    --info-background: var(--color-blue-950);
+    --info-foreground: var(--color-blue-950);
+    --info-border: var(--color-blue-500);
+    --info-hover: var(--color-blue-400);
+    --semantic-info-border: var(--color-blue-500);
+
+    --muted: var(--color-neutral-800);
+    --muted-foreground: var(--color-neutral-300);
+    --muted-border: var(--color-neutral-200);
+    --accent: var(--color-neutral-800);
+    --accent-foreground: var(--color-neutral-50);
+    --link: var(--color-lavender-400);
+    --link-hover: var(--color-lavender-500);
+
+    --card: var(--color-neutral-950);
+    --card-foreground: var(--color-neutral-50);
+    --popover: var(--color-neutral-950);
+    --popover-foreground: var(--color-neutral-50);
+    --border: var(--color-neutral-700);
+    --input: var(--color-neutral-800);
+    --ring: var(--color-neutral-400);
+}

@@ -1,0 +1,27 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+
+import { budgetQueryKeys } from '@/features/budgets/hooks'
+import { updateSection } from '@/features/categories/api'
+import type { UpdateSectionInput } from '@/features/categories/types'
+import { dashboardQueryKeys } from '@/features/dashboard'
+import { transactionQueryKeys } from '@/features/transactions/queries'
+
+import { categoryQueryKeys, sectionQueryKeys } from './use-sections'
+
+export const useUpdateSection = () => {
+    const queryClient = useQueryClient()
+
+    return useMutation({
+        mutationFn: ({ id, input }: { id: string; input: UpdateSectionInput }) =>
+            updateSection(id, input),
+        onSuccess: async () => {
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: categoryQueryKeys.lists() }),
+                queryClient.invalidateQueries({ queryKey: sectionQueryKeys.lists() }),
+                queryClient.invalidateQueries({ queryKey: transactionQueryKeys.overviews() }),
+                queryClient.invalidateQueries({ queryKey: budgetQueryKeys.lists() }),
+                queryClient.invalidateQueries({ queryKey: dashboardQueryKeys.lists() }),
+            ])
+        },
+    })
+}
