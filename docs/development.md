@@ -11,6 +11,10 @@
 5. Run focused tests while developing, then `npm run validate` before opening a
    pull request.
 
+Feature and fix pull requests target `staging`; release pull requests target
+`main`. See [Development and Releases](RELEASING.md#branch-and-pull-request-flow)
+for the branch workflow.
+
 ### HTTP development and physical mobile testing
 
 `npm run dev` serves HTTP at `http://localhost:5182` without requiring
