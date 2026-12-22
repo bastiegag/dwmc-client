@@ -11,10 +11,12 @@ or verified. Local addresses such as `http://localhost:5182` (frontend) and
 
 The repository has a `vercel.json` SPA rewrite, but that file alone does not
 configure a Vercel project, domain, environment variables, or deployment.
-There is no verified Render deployment, public API origin, or Storybook
-publishing job. Separate staging and production Supabase projects have not been
-verified. Do not infer deployed infrastructure from a successful build or
-from the presence of provider-specific routing configuration.
+There is no verified Render deployment, public API origin, or repository
+Storybook publishing job. A public Storybook deployment is reported by issue
+context, but its URL and Vercel project settings are not recorded here.
+Separate staging and production Supabase projects have not been verified. Do
+not infer deployed infrastructure from a successful build or from the presence
+of provider-specific routing configuration.
 
 | Capability                    | Intended strategy                                               | Status                                                                       |
 | ----------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -25,6 +27,7 @@ from the presence of provider-specific routing configuration.
 | Database migrations           | Reviewed and applied separately from backend runtime deployment | Required deployment boundary; remote migration automation is not configured. |
 | Production release            | Controlled release from `main`                                  | Planned; no production deployment pipeline or URL.                           |
 | Versioning                    | Semantic version, Git tag, and GitHub Release                   | Planned; no release/tag workflow or published release.                       |
+| Storybook                     | Separate public Vercel project                                  | Reported deployed; URL and response headers need verification.               |
 
 GitHub deployment records and staging/production environments were not present
 when this document was reviewed. Obtain and verify the actual service URLs and
@@ -119,8 +122,20 @@ Before deploying, select and document the host-specific implementation for:
   recovery, redirect, and password-update flows.
 - Production API availability, monitoring, error reporting, backups/rollback
   coordination with the backend, and incident ownership.
-- Whether a static Storybook is intended to be public; no Storybook hosting
-  configuration exists.
+- Storybook is built for an isolated Vercel project using
+  `npm run build-storybook:vercel`, Framework Preset **Other**, and Output
+  Directory `.vercel/output`. The generated Build Output API configuration
+  owns Storybook headers and static-file routing; do not add its headers to
+  root `vercel.json`, which is shared with the application project.
+- Keep the application Vercel project on its existing SPA configuration and
+  application output (`dist`). Do not change its root directory, output
+  directory, or route configuration when configuring Storybook.
+- After configuring the Storybook project, redeploy and verify the response
+  headers on `/`, a representative `/?path=/story/...` story, and a
+  `/?path=/docs/...` Docs page. Confirm stories and Docs render, preview
+  interactions work, CSP reports no required resources blocked, and the
+  application project's SPA rewrite and response headers are unchanged. No
+  deployed URL or response has been independently verified yet.
 
 The related backend production security checklist remains open at
 [bastiegag/dwmc-api#2](https://github.com/bastiegag/dwmc-api/issues/2),

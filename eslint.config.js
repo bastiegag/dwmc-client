@@ -12,6 +12,7 @@ export default tseslint.config(
         ignores: [
             'dist',
             'storybook-static',
+            '.vercel',
             'coverage',
             'playwright-report',
             'public/mockServiceWorker.js',
