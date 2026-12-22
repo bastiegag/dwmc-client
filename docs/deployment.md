@@ -23,8 +23,13 @@ new build.
 `npm run preview` serves the existing local build for inspection. It is not a
 production server and does not configure TLS, headers, API reverse proxy,
 authentication policy, cache headers, or SPA fallback on a hosting provider.
-The host must serve `index.html` for application routes such as `/dashboard`
-and `/transactions/list` while returning actual static assets normally.
+Vercel SPA fallback is configured in [`vercel.json`](../vercel.json): requests
+are rewritten internally to `/index.html`, leaving the browser URL unchanged.
+Vercel's static-file resolution continues to serve files such as hashed JS/CSS
+assets before the rewrite. The fallback lets React Router handle valid nested
+routes, authentication/password recovery routes, and unknown application
+routes. It does not alter or define response security headers; configure and
+verify those separately for the deployment.
 
 For local production-preview smoke tests, build first with deterministic,
 non-secret values and then run the production config:
@@ -43,8 +48,15 @@ npm run test:e2e:production
 The production-preview suite uses Vite Preview on `127.0.0.1:5185`, tests
 desktop Chromium and Pixel 5 Chromium, and does not rebuild `dist/`. CI
 performs the build with these placeholder values before invoking the suite.
-Smoke fixtures intercept Auth/API requests; never substitute production
-credentials or a live service.
+Smoke fixtures intercept Auth/API requests and cover a nested authenticated
+route with a full page reload, password recovery routes, static asset loading,
+and client-side handling of an unknown route. A unit test also locks the
+Vercel rewrite configuration. These local checks do not execute on Vercel;
+after the staging deployment, directly open and refresh `/dashboard`,
+`/transactions/list`, `/login`, `/forgot-password`, and `/reset-password`,
+verify static assets and response security headers, and confirm an unknown
+route renders the client-side not-found page. Never substitute production
+credentials or a live service in local tests.
 
 ## Environment and API routing
 
@@ -75,7 +87,8 @@ Before deploying, select and document the host-specific implementation for:
   connectivity.
 - SPA route fallback and asset/index cache policy. Hashed assets may use
   long-lived immutable caching; HTML must revalidate so releases pick up new
-  bundles. These policies are not configured here.
+  bundles. Vercel fallback routing is configured in `vercel.json`, but these
+  cache policies and actual staging behavior still require verification.
 - Source-map publication. `vite.config.ts` does not enable Vite build
   sourcemaps; verify the generated artifact and host/CDN do not expose maps
   before release. No external publication policy is configured.
