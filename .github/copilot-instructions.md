@@ -74,6 +74,7 @@ smoke tests, follow the safe non-secret environment setup in
 [Development](../docs/development.md).
 
 <!-- BEGIN SHARED COPILOT INSTRUCTIONS -->
+
 # Shared Copilot instructions
 
 ## Engineering
