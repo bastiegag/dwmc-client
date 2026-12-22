@@ -164,10 +164,28 @@ Use the package scripts that exist in `package.json`.
 The CI workflow runs formatting, linting, dependency checks, typechecking,
 unit tests, the production build, production-preview smoke tests, and the
 Storybook build in `.github/workflows/ci.yml` for pushes and pull requests
-targeting `main`. The development-server Playwright suites run separately in
-`.github/workflows/e2e.yml`; it starts the local Vite server and uses
-deterministic Auth and API route mocks, so the standard suite does not require
-a live API, database, or Supabase project.
+targeting `staging` or `main`. The development-server Playwright suites in
+`.github/workflows/e2e.yml` also run for pull requests and pushes to both
+branches. CodeQL analyzes pushes and pull requests to both branches and retains
+its scheduled scan; Dependency Review runs on pull requests to both branches.
+
+The active rulesets for `staging` and `main` require these existing status
+checks:
+
+- `Lint, typecheck, test and build`
+- `Playwright tests`
+- `Analyze JavaScript/TypeScript (javascript-typescript)`
+
+Keep these job names and the CodeQL matrix context stable unless both rulesets
+are deliberately updated. Dependency Review is not a required status check in
+the current rulesets.
+
+Each workflow's concurrency group includes its workflow and Git ref, so runs on
+`staging`, `main`, and distinct pull requests do not cancel one another. A
+newer run can cancel a superseded run for the same ref.
+
+The Playwright workflows use deterministic Auth and API route mocks, so the
+standard suite does not require a live API, database, or Supabase project.
 
 The normal Vitest and Playwright suites use mocks and do not require a running
 PostgreSQL database or live Supabase credentials. The enabled Playwright suite
