@@ -11,9 +11,28 @@
 5. Run focused tests while developing, then `npm run validate` before opening a
    pull request.
 
-Feature and fix pull requests target `staging`; release pull requests target
-`main`. See [Development and Releases](RELEASING.md#branch-and-pull-request-flow)
-for the branch workflow.
+## Branch and pull request workflow
+
+- `staging` is the default GitHub branch and integration branch. It is not
+  currently a configured deployment environment.
+- `main` is the stable production branch; do not use it as the integration
+  branch.
+- Create short-lived `feat/*`, `fix/*`, `docs/*`, and `ci/*` branches from
+  `staging`. Open development pull requests against `staging` and use **Squash
+  and merge**.
+- Open release pull requests from `staging` to `main` after release validation.
+  Use **Create a merge commit** to preserve the release boundary.
+- Keep `staging` and `main` permanent. Do not delete or routinely recreate
+  either branch.
+- For an urgent production hotfix, branch from `main` and use a reviewed pull
+  request into `main`. Promptly open a separate pull request to synchronize the
+  same fix back into `staging`; run the applicable CI checks there and resolve
+  any divergence before the next release.
+
+CI validates pull requests and pushes on both permanent branches but does not
+deploy. See [Development and Releases](RELEASING.md) for the quality gate and
+[Deployment](deployment.md) for the current hosting status, release validation,
+and rollback guidance.
 
 ### HTTP development and physical mobile testing
 

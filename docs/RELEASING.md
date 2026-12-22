@@ -1,9 +1,8 @@
 # Development and Releases
 
-This repository is a local-first V1. The `staging` branch is used for
-integration and pre-production validation, and `main` is the stable
-production-release branch. These branches are not deployment environments:
-there is no staging or production deployment pipeline.
+`staging` is the GitHub default branch and is used for integration; `main` is
+the stable production branch. Their intended deployment roles and current
+infrastructure status are documented in [Deployment](deployment.md).
 
 The host, production API origin, and beta release process are not configured.
 This guide covers the existing code quality workflow only; it is not evidence
@@ -24,16 +23,16 @@ which validates it and reads application data from local PostgreSQL through Pris
 
 ## Branch and Pull Request Flow
 
-- Create feature and fix branches from the current `staging` branch and open
-  their pull requests against `staging`.
-- Open release pull requests from `staging` against `main`.
-- CI and Playwright validate pull requests to both branches and run again on
-  pushes to both branches. CodeQL analyzes both branches on pull requests and
-  pushes, and continues its scheduled scan. Dependency Review runs for pull
-  requests to either branch.
+Follow the branch naming, target, merge, hotfix synchronization, and permanent
+branch rules in [Development](development.md#branch-and-pull-request-workflow).
+CI and Playwright validate pull requests to both permanent branches and run
+again on pushes to both branches. CodeQL analyzes both branches on pull
+requests and pushes, and continues its scheduled scan. Dependency Review runs
+on pull requests to either branch.
 
 CI is validation only. Merging to `main` does not publish or deploy the
-application; deployment remains separate future work.
+application; use the release and deployment status guidance in
+[Deployment](deployment.md).
 
 ## Quality Gate
 

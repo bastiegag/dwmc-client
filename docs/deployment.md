@@ -2,11 +2,33 @@
 
 ## Current status
 
-The frontend is local-first V1. This repository has no selected hosting
-provider, production deployment workflow, public API origin, or Storybook
-publishing job. GitHub Actions validates code and serves local test builds; it
-does not deploy the application. Do not infer a public app or Storybook from
-a successful build.
+The frontend is local-first V1. `staging` is the GitHub default branch and
+integration branch; `main` is reserved for stable production releases. GitHub
+Actions validates code and serves local test builds; it does not deploy the
+frontend or backend. No live staging or production URL is currently documented
+or verified. Local addresses such as `http://localhost:5182` (frontend) and
+`http://localhost:3000` (API) are development-only, not staging URLs.
+
+The repository has a `vercel.json` SPA rewrite, but that file alone does not
+configure a Vercel project, domain, environment variables, or deployment.
+There is no verified Render deployment, public API origin, or Storybook
+publishing job. Separate staging and production Supabase projects have not been
+verified. Do not infer deployed infrastructure from a successful build or
+from the presence of provider-specific routing configuration.
+
+| Capability                    | Intended strategy                                               | Status                                                                       |
+| ----------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Frontend development branches | Vercel Preview deployments                                      | Planned; no verified Vercel project or Preview URL.                          |
+| Frontend staging              | Automatic deployment from `staging`                             | Planned; no verified staging URL or deployment record.                       |
+| Backend staging               | Render deployment after successful CI                           | Planned; no verified Render service or public API URL.                       |
+| Supabase                      | Separate staging and future production projects                 | Planned; project separation and redirect settings are not verified.          |
+| Database migrations           | Reviewed and applied separately from backend runtime deployment | Required deployment boundary; remote migration automation is not configured. |
+| Production release            | Controlled release from `main`                                  | Planned; no production deployment pipeline or URL.                           |
+| Versioning                    | Semantic version, Git tag, and GitHub Release                   | Planned; no release/tag workflow or published release.                       |
+
+GitHub deployment records and staging/production environments were not present
+when this document was reviewed. Obtain and verify the actual service URLs and
+environment settings before referring to any deployment as available.
 
 `package.json` declares the package `private` at version `0.1.0`. The intended
 beta target `v1.0.0-beta.1` is not the package's current version and no release
@@ -55,8 +77,9 @@ Vercel rewrite configuration. These local checks do not execute on Vercel;
 after the staging deployment, directly open and refresh `/dashboard`,
 `/transactions/list`, `/login`, `/forgot-password`, and `/reset-password`,
 verify static assets and response security headers, and confirm an unknown
-route renders the client-side not-found page. Never substitute production
-credentials or a live service in local tests.
+route renders the client-side not-found page. No staging URL is currently
+available to run these checks against. Never substitute production credentials
+or a live service in local tests.
 
 ## Environment and API routing
 
@@ -106,19 +129,58 @@ recreated from
 Completing frontend documentation does not implement or verify those
 deployment controls.
 
-## Rollback and beta versioning
+## Release validation
 
-The current repository has no automated release, deploy, or rollback workflow.
-A hosting owner should retain the previously approved static artifact and
-define how to restore it. Build-time configuration is part of the artifact,
-and backend API/schema changes require a compatible coordinated rollback plan.
-No production rollback procedure has been tested.
+The intended release sequence is:
 
-If the planned beta is adopted, `v1.0.0-beta.1` is a SemVer pre-release label;
-the application package must not be published or tagged until the project
-owner explicitly approves the release process. The package is currently
-private at `0.1.0`, and this documentation task does not change versions,
-create tags, or publish artifacts.
+1. Complete a reviewed development pull request into `staging` using Squash and
+   merge. Require the existing CI checks to pass.
+2. When staging deployment is implemented, verify its frontend, API,
+   authentication, static assets, SPA routes, response headers, and relevant
+   user flows against the staging Supabase project. Current staging URLs are
+   not available; do not treat this step as completed until they are recorded
+   and tested.
+3. Review a release pull request from `staging` to `main`. Confirm required CI
+   checks, staging acceptance, dependency/security findings, release notes,
+   and any database migration plan. Merge with **Create a merge commit**.
+4. For a production release, build and deploy the reviewed `main` commit using
+   production-specific configuration only after the production infrastructure
+   and approval process are in place. Verify the deployed app, API,
+   authentication, core flows, and monitoring.
+5. Once the release process is approved, assign a Semantic Version (SemVer)
+   tag to the release commit and publish corresponding GitHub Release notes.
+   Pre-release versions such as `v1.0.0-beta.1` must be explicitly approved.
+   There is currently no tag or release automation.
+
+Database migrations are a separately reviewed operation, not an incidental
+step in starting or replacing the backend runtime. Verify backups, migration
+compatibility, execution target, and rollback/forward-fix plan before applying
+any migration. The API repository documents its local migration workflow;
+that workflow does not apply migrations to a remote database.
+
+## Rollback
+
+No production deployment or rollback procedure has been tested. When hosting
+is configured, the release owner must retain the previously approved frontend
+artifact and backend deployment, document service-specific recovery access,
+and rehearse rollback before production use. Build-time frontend configuration
+is embedded in the artifact, so rollback must restore a known-good artifact
+with its matching API and Supabase configuration—not merely rebuild an old
+commit with current environment variables.
+
+For an incident, stop further rollout, identify the last known-good frontend
+and backend versions, and restore those versions using the host's reviewed
+rollback mechanism. Coordinate the rollback with database schema and API
+compatibility; do not assume an applied migration can safely be reversed.
+Prefer a reviewed forward fix when restoring code would be incompatible with
+persisted data. Restore database backups only under an explicit recovery plan
+that accounts for data loss and user impact. Verify authentication, API
+connectivity, core flows, and monitoring after recovery, then record the
+incident and follow-up work.
+
+The package is currently private at `0.1.0`; `v1.0.0-beta.1` remains a planned
+SemVer pre-release target. This documentation does not change versions, create
+tags, publish releases, or configure deployment automation.
 
 See [Releasing](RELEASING.md) for the CI quality gate and the
 [performance guide](performance.md) for the production bundle and smoke-test
