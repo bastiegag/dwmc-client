@@ -30,7 +30,7 @@ const scriptHashes = new Set()
 for (const htmlFile of await getHtmlFiles(storybookDirectory)) {
     const html = await readFile(htmlFile, 'utf8')
 
-    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script(?:\s+[^>]*)?\s*>/gi)) {
         if (/(?:^|\s)src\s*=/i.test(match[1])) continue
 
         const hash = createHash('sha256').update(match[2]).digest('base64')
