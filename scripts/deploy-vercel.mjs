@@ -46,8 +46,8 @@ const findJson = (text) => {
 const runVercel = (config, args, { operation, retries = 0, timeoutMs = cliTimeoutMs } = {}) =>
     new Promise((resolve, reject) => {
         const child = spawn(
-            config.npxBinary ?? 'npx',
-            ['--yes', 'vercel@69.9.0', ...args, '--no-color', '--no-retry'],
+            config.vercelBinary ?? process.env.VERCEL_CLI_PATH ?? 'vercel',
+            [...args, '--no-color', '--no-retry'],
             {
                 cwd: config.sourceDirectory,
                 env: {
@@ -420,7 +420,9 @@ const loadConfig = () => {
         throw new Error('VITE_APP_URL must match the intended application deployment origin.')
     }
 
-    config.vercelBinary = path.join(sourceDirectory, 'node_modules/.bin/vercel')
+    config.vercelBinary = path.resolve(
+        process.env.VERCEL_CLI_PATH || path.join(sourceDirectory, 'node_modules/.bin/vercel'),
+    )
     config.outputDirectory = outputDirectory
     return config
 }
@@ -587,7 +589,7 @@ const run = async () => {
             process.exitCode = 1
             return
         }
-        config.failure = error.message
+        config.failure = cliError ? `${error.message} (${cliError.message})` : error.message
         if (error.operation === 'deployment creation') {
             config.deploymentStatus = 'creation-outcome-unknown'
         }

@@ -128,6 +128,14 @@ isolation as deployed/verified until the synthetic-account checks in
 [Staging Verification](staging-verification.md) are completed by an
 authorized operator.
 
+The Vercel CLI is pinned in an isolated, committed tooling lockfile and audited
+with `npm audit --prefix tools/vercel` in CI and again in deployment jobs before
+any Vercel token is exposed. The npm overrides and the exact `tar` advisory
+they address are recorded in
+[Deployment](deployment.md#vercel-cli-dependency-audit-and-overrides). A failed
+tool audit prevents deployment; do not bypass it or replace the lockfile install
+with transient `npx` resolution.
+
 ## Audit limitations
 
 The review did not access a live Supabase project, production artifact,

@@ -56,14 +56,44 @@ environment, verifies the pulled browser configuration against GitHub
 Environment values, and uses `vercel build`. Storybook uses
 `npm run build-storybook:vercel`; its Build Output API configuration retains
 the CSP and headers described in [Storybook](storybook.md). Both jobs deploy
-the already-built `.vercel/output` with the pinned Vercel CLI **69.9.0**, invoked
-through `npx --yes vercel@69.9.0` and `vercel deploy --prebuilt`; source is not
-sent for a Vercel-side rebuild. The CLI is intentionally not an application
-dependency, so the application lockfile's audit does not cover the CLI's
-transient dependency tree. A prior audit of this CLI version reported a
-critical `tar` advisory; this remains an explicit security limitation to
-assess before enabling the workflow. Invoking the CLI through `npx` pins its
-version but does not remediate that advisory.
+the already-built `.vercel/output` with the pinned Vercel CLI **69.10.0** from
+the isolated `tools/vercel` package and committed lockfile; source is not sent
+for a Vercel-side rebuild. Both the normal CI job and each deployment job run
+`npm ci --prefix tools/vercel` followed by a blocking
+`npm audit --prefix tools/vercel`. In deployment jobs these steps complete
+before any Vercel token is added to a step environment. A failed install,
+version check, or audit prevents link, pull, build, and deploy steps from
+running. The app project and Storybook project are linked separately with
+`vercel link --yes --scope ... --project ...`; each link file is checked against
+the selected organization and project IDs before continuing.
+
+### Vercel CLI dependency audit and overrides
+
+The latest stable CLI release checked for this change is **69.10.0** (Node.js
+`>=22`). Upgrading from **69.9.0** to 69.10.0 alone did **not** resolve the
+critical advisory: its resolved dependency tree still contains `tar@7.5.11`
+through `vercel@69.10.0` -> `@vercel/cli-support@69.10.0` ->
+`@vercel/container@39.0.1` (also through
+`@vercel/backends` -> `@vercel/nft` -> `@mapbox/node-pre-gyp`). The critical
+GitHub Advisory [GHSA-23hp-3jrh-7fpw](https://github.com/advisories/GHSA-23hp-3jrh-7fpw)
+(CVE-2026-59873) affects `tar` versions `<=7.5.18`; its patched release is
+`7.5.19`. The CLI 69.10.0 tree also had later `tar` advisories whose patched
+release is `8.0.2` or newer. Before overrides, `npm audit` reported 32
+vulnerabilities: 1 critical, 21 high, and 10 moderate.
+
+The isolated tool package therefore pins the official CLI at 69.10.0 and uses
+explicit npm overrides for the audited transitive packages. The `tar` override
+is `8.2.0`, covering both the critical advisory and the newer `tar` advisories;
+other overrides move affected parser, URL, YAML, glob, semver, and TOML
+dependencies to patched releases. Major-version overrides are limited to
+transitive packages where no patched compatible-major version exists. Keep
+these overrides only while the lockfile audit is clean and the Vercel command
+checks pass. `npm audit --prefix tools/vercel` on the committed lockfile
+currently reports zero vulnerabilities. The exact package pins and overrides
+are recorded in [`tools/vercel/package.json`](../tools/vercel/package.json)
+and [`tools/vercel/package-lock.json`](../tools/vercel/package-lock.json).
+The application lockfile audit is not a substitute for this isolated tooling
+audit.
 
 The workflow records a SHA-256 digest of the local Build Output API tree,
 requested and Vercel-reported commit SHAs, deployment ID and target, domain
@@ -168,17 +198,26 @@ check prevents a queued or slow run from deploying a stale commit.
 
 ### Safe cutover and previews
 
-The remote Vercel Git settings are intentionally untouched. Do not enable the
-repository flag until both manual Vercel deployments have passed staging
-acceptance and the duplicate-deployment transition is ready:
+The remote Vercel Git settings are intentionally untouched. The workflow
+activation flag remains unset/false until both manual Vercel deployments have
+passed staging acceptance and the cutover is ready:
 
 1. Provision and verify the two projects, branch/environment variables,
    protected GitHub Environments, project-scoped tokens, URLs, and optional
    per-project bypass secrets. Confirm the current settings and preserve
    domains, Vercel Deployment Protection, and PR previews.
-2. Leave `VERCEL_GHA_DEPLOY_ENABLED` unset or `false`. Before the first manual
-   workflow deployment, set **Ignored Build Step** in both Vercel projects to
-   skip branch pushes to `staging` and `main` while explicitly allowing PRs:
+2. Keep the existing Vercel Git deployment settings enabled. After the workflow
+   has merged to `staging`, manually dispatch the workflow for the exact
+   current `staging` tip. A `workflow_dispatch` does not create a Git push, so
+   it does not duplicate the provider deployment triggered by the merge.
+   Review both job summaries and result artifacts; independently confirm
+   Vercel target, SHA, deployment ID, assigned staging domains, HTTPS, app
+   routes/assets, expected API/Auth values, and Storybook CSP/headers and story
+   rendering. Resolve any protection issue through an authorized
+   project-specific bypass secret, not by weakening protection.
+3. Only after that manual workflow deployment passes acceptance, set **Ignored
+   Build Step** in both Vercel projects to skip branch pushes to `staging` and
+   `main` while explicitly allowing PRs:
 
     ```sh
     if [ -n "${VERCEL_GIT_PULL_REQUEST_ID:-}" ]; then exit 1; fi
@@ -194,19 +233,31 @@ acceptance and the duplicate-deployment transition is ready:
     continue. Do not use `git.deploymentEnabled: false`, which would suppress
     the previews this transition must preserve.
 
-3. Manually dispatch staging for the exact current `staging` tip. Review both
-   job summaries and result artifacts; independently confirm Vercel target,
-   SHA, deployment ID, assigned staging domains, HTTPS, app routes/assets,
-   expected API/Auth values, and Storybook CSP/headers and story rendering.
-   Resolve any deployment-protection issue through an authorized
-   project-specific bypass secret, not by weakening protection.
-4. After staging acceptance, set the repository variable
+4. After verifying the ignored-build behavior and confirming PR previews still
+   deploy, set the repository variable
    `VERCEL_GHA_DEPLOY_ENABLED=true`. Future successful post-merge staging CI
    runs then trigger the same validated prebuilt deployment workflow. Verify
    the first automatic run before treating automatic operation as accepted.
 5. Keep automatic production deployment disabled. Provision and protect
    production separately; test a manual `main` deployment and rollback under
    the production release procedure before approving production use.
+
+#### Restore provider deployments if cutover fails
+
+If the tooling installation, CLI version assertion, or npm audit fails, the
+deployment jobs stop before any Vercel credentials are exposed. Keep
+`VERCEL_GHA_DEPLOY_ENABLED` unset or `false` and leave the existing Vercel Git
+deployment configuration unchanged until the audit is clean again.
+
+If the provider branch deployments have already been skipped and the Actions
+path must be withdrawn, first set `VERCEL_GHA_DEPLOY_ENABLED` to `false` or
+remove it. Restore the previous Vercel **Ignored Build Step** behavior (remove
+the staging/main skip rule or configure those branches to continue building)
+while preserving the explicit PR-preview behavior. Verify the setting in both
+projects, then use a reviewed, validated staging push or rollback commit to
+trigger the restored provider path and confirm its deployment. Do not dispatch
+another Actions deploy while reconciling an ambiguous Vercel create request;
+inspect Vercel for the requested commit and deployment ID first.
 
 Preserve Vercel Git pull-request previews: the Actions workflow does not run
 for PR events, and the Ignored Build Step exception above allows those Vercel

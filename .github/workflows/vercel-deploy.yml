@@ -92,6 +92,7 @@ jobs:
             DEPLOYMENT_COMMIT_SHA: ${{ needs.validate-revision.outputs.commit_sha }}
             DEPLOYMENT_SOURCE_DIR: ${{ github.workspace }}/source
             DEPLOYMENT_RESULT_PATH: deployment-result-${{ needs.validate-revision.outputs.environment }}-app.json
+            VERCEL_CLI_PATH: ${{ github.workspace }}/tools/vercel/node_modules/.bin/vercel
             VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
             VERCEL_PROJECT_ID_APP: ${{ vars.VERCEL_PROJECT_ID_APP }}
             APP_EXPECTED_URL: ${{ vars.APP_EXPECTED_URL }}
@@ -118,24 +119,39 @@ jobs:
               with:
                   node-version: 24
                   cache: npm
-                  cache-dependency-path: source/package-lock.json
+                  cache-dependency-path: |
+                      source/package-lock.json
+                      tools/vercel/package-lock.json
+
+            - name: Install isolated Vercel deployment tooling
+              run: npm ci --prefix tools/vercel
+
+            - name: Block on Vercel tooling security audit
+              run: npm audit --prefix tools/vercel
+
+            - name: Verify pinned Vercel CLI version
+              run: |
+                  "$VERCEL_CLI_PATH" --version | grep -Fx '69.10.0'
 
             - name: Install dependencies without deployment credentials
               working-directory: source
               run: npm ci
 
-            - name: Pull the selected Vercel environment
+            - name: Link application project and pull selected Vercel environment
               working-directory: source
               env:
                   VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_APP }}
                   VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
                   VERCEL_PROJECT_ID_APP: ${{ vars.VERCEL_PROJECT_ID_APP }}
+                  VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_APP }}
                   DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
               run: |
+                  "$VERCEL_CLI_PATH" link --yes --scope="$VERCEL_ORG_ID" --project="$VERCEL_PROJECT_ID_APP" --no-color --no-retry
+                  node -e 'const link = require("./.vercel/project.json"); if (link.orgId !== process.env.VERCEL_ORG_ID || link.projectId !== process.env.VERCEL_PROJECT_ID_APP) throw new Error("Application Vercel project link does not match the selected project.")'
                   if [ "$DEPLOYMENT_ENVIRONMENT" = production ]; then
-                    npx --yes vercel@69.9.0 pull --yes --environment=production --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
+                    "$VERCEL_CLI_PATH" pull --yes --environment=production --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
                   else
-                    npx --yes vercel@69.9.0 pull --yes --environment=preview --git-branch=staging --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
+                    "$VERCEL_CLI_PATH" pull --yes --environment=preview --git-branch=staging --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
                   fi
 
             - name: Verify pulled browser configuration and isolation
@@ -147,9 +163,9 @@ jobs:
                   DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
               run: |
                   if [ "$DEPLOYMENT_ENVIRONMENT" = production ]; then
-                    npx --yes vercel@69.9.0 build --yes --prod --no-color --no-retry
+                    "$VERCEL_CLI_PATH" build --yes --prod --no-color --no-retry
                   else
-                    npx --yes vercel@69.9.0 build --yes --environment=preview --no-color --no-retry
+                    "$VERCEL_CLI_PATH" build --yes --environment=preview --no-color --no-retry
                   fi
 
             - name: Recheck branch tip and required checks before deployment
@@ -204,6 +220,7 @@ jobs:
             DEPLOYMENT_COMMIT_SHA: ${{ needs.validate-revision.outputs.commit_sha }}
             DEPLOYMENT_SOURCE_DIR: ${{ github.workspace }}/source
             DEPLOYMENT_RESULT_PATH: deployment-result-${{ needs.validate-revision.outputs.environment }}-storybook.json
+            VERCEL_CLI_PATH: ${{ github.workspace }}/tools/vercel/node_modules/.bin/vercel
             VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
             VERCEL_PROJECT_ID_STORYBOOK: ${{ vars.VERCEL_PROJECT_ID_STORYBOOK }}
             STORYBOOK_EXPECTED_URL: ${{ vars.STORYBOOK_EXPECTED_URL }}
@@ -224,11 +241,33 @@ jobs:
               with:
                   node-version: 24
                   cache: npm
-                  cache-dependency-path: source/package-lock.json
+                  cache-dependency-path: |
+                      source/package-lock.json
+                      tools/vercel/package-lock.json
+
+            - name: Install isolated Vercel deployment tooling
+              run: npm ci --prefix tools/vercel
+
+            - name: Block on Vercel tooling security audit
+              run: npm audit --prefix tools/vercel
+
+            - name: Verify pinned Vercel CLI version
+              run: |
+                  "$VERCEL_CLI_PATH" --version | grep -Fx '69.10.0'
 
             - name: Install dependencies without deployment credentials
               working-directory: source
               run: npm ci
+
+            - name: Link Storybook project
+              working-directory: source
+              env:
+                  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_STORYBOOK }}
+                  VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+                  VERCEL_PROJECT_ID_STORYBOOK: ${{ vars.VERCEL_PROJECT_ID_STORYBOOK }}
+              run: |
+                  "$VERCEL_CLI_PATH" link --yes --scope="$VERCEL_ORG_ID" --project="$VERCEL_PROJECT_ID_STORYBOOK" --no-color --no-retry
+                  node -e 'const link = require("./.vercel/project.json"); if (link.orgId !== process.env.VERCEL_ORG_ID || link.projectId !== process.env.VERCEL_PROJECT_ID_STORYBOOK) throw new Error("Storybook Vercel project link does not match the selected project.")'
 
             - name: Build isolated Storybook Vercel artifact
               working-directory: source

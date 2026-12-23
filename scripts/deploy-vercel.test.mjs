@@ -93,12 +93,12 @@ const createSandbox = async (project, { missingDashboard = false } = {}) => {
     await writeFile(path.join(sourceDirectory, '.vercel/output/config.json'), '{"version":3}')
 
     const cliLog = path.join(directory, 'cli.jsonl')
-    const vercelCli = path.join(cliDirectory, 'npx')
+    const vercelCli = path.join(cliDirectory, 'vercel')
     await writeFile(
         vercelCli,
         `#!/usr/bin/env node
 const fs = require('node:fs')
-const args = process.argv.slice(4)
+const args = process.argv.slice(2)
 fs.appendFileSync(process.env.MOCK_CLI_LOG, JSON.stringify(args) + '\\n')
 if (args[0] === 'deploy') {
   if (process.env.MOCK_DEPLOY_FAILURE === 'true') process.exit(7)
@@ -130,7 +130,7 @@ process.exit(9)
     const server = await startServer(project, { missingDashboard })
     const expectedUrl = server.url
     const environment = {
-        PATH: `${cliDirectory}${path.delimiter}${process.env.PATH}`,
+        VERCEL_CLI_PATH: vercelCli,
         DEPLOYMENT_ENVIRONMENT: 'staging',
         DEPLOYMENT_PROJECT: project,
         DEPLOYMENT_COMMIT_SHA: commitSha,
@@ -187,8 +187,8 @@ test('the executable deployment entry point deploys a validated prebuilt app and
     t.after(() => sandbox.cleanup())
 
     const result = await execute(sandbox)
-    assert.equal(result.code, 0, result.stderr)
     const report = await readReport(sandbox)
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
     const calls = (await readFile(sandbox.cliLog, 'utf8'))
         .trim()
         .split('\n')
@@ -322,7 +322,7 @@ test('Vercel CLI requests are bounded by a process timeout', async (t) => {
     const cliDirectory = path.join(directory, 'bin')
     await mkdir(cliDirectory, { recursive: true })
     await writeFile(
-        path.join(cliDirectory, 'npx'),
+        path.join(cliDirectory, 'vercel'),
         '#!/usr/bin/env node\nsetTimeout(() => {}, 1000)\n',
         { mode: 0o755 },
     )
@@ -334,7 +334,7 @@ test('Vercel CLI requests are bounded by a process timeout', async (t) => {
                 sourceDirectory: directory,
                 orgId: 'team_synthetic',
                 projectId: 'prj_synthetic',
-                npxBinary: path.join(cliDirectory, 'npx'),
+                vercelBinary: path.join(cliDirectory, 'vercel'),
             },
             ['inspect'],
             { operation: 'test inspection', retries: 0, timeoutMs: 20 },
@@ -362,7 +362,7 @@ test('deployment modules can be imported without executing the CLI', async () =>
     const cliDirectory = path.join(sandbox, 'bin')
     await mkdir(cliDirectory, { recursive: true })
     await writeFile(
-        path.join(cliDirectory, 'npx'),
+        path.join(cliDirectory, 'vercel'),
         `#!/usr/bin/env node\nconst fs = require('node:fs')\nfs.writeFileSync(${JSON.stringify(marker)}, 'executed')\n`,
         { mode: 0o755 },
     )
