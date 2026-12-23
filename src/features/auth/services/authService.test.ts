@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { authService } from '@/features/auth/services'
+import { authService, validateEnv } from '@/features/auth/services'
 
 import { supabase } from '@/lib/supabase'
 
@@ -106,12 +106,11 @@ describe('authService', () => {
         it('redirects confirmed users to the protected dashboard', async () => {
             const signUp = vi.spyOn(supabase.auth, 'signUp')
             await authService.signup({ email: 'newuser@example.com', password: 'Password123!' })
-            expect(signUp).toHaveBeenCalledWith(expect.anything())
-            expect(signUp.mock.calls[signUp.mock.calls.length - 1]?.[0]).toEqual(
-                expect.objectContaining({
-                    options: { emailRedirectTo: expect.stringContaining('/dashboard') },
-                }),
-            )
+            expect(signUp).toHaveBeenCalledWith({
+                email: 'newuser@example.com',
+                password: 'Password123!',
+                options: { emailRedirectTo: `${import.meta.env.VITE_APP_URL}/dashboard` },
+            })
         })
 
         it.each([
@@ -136,6 +135,16 @@ describe('authService', () => {
     describe('forgotPassword', () => {
         it('resolves without throwing', async () => {
             await expect(authService.forgotPassword('test@example.com')).resolves.toBeUndefined()
+        })
+
+        it('restricts the recovery redirect to the configured app origin', async () => {
+            const resetPasswordForEmail = vi.spyOn(supabase.auth, 'resetPasswordForEmail')
+
+            await authService.forgotPassword('test@example.com')
+
+            expect(resetPasswordForEmail).toHaveBeenCalledWith('test@example.com', {
+                redirectTo: `${import.meta.env.VITE_APP_URL}/reset-password`,
+            })
         })
 
         it('maps provider failures to a stable recovery message', async () => {
@@ -205,6 +214,33 @@ describe('authService', () => {
             const result = authService.onAuthStateChange(async () => {})
             expect(typeof result.data.subscription.unsubscribe).toBe('function')
             result.data.subscription.unsubscribe()
+        })
+
+        describe('environment validation', () => {
+            it('allows loopback HTTP and relative API paths for local development', () => {
+                vi.stubEnv('VITE_APP_URL', 'http://localhost:5182')
+                vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co')
+                vi.stubEnv('VITE_API_URL', '/api/v1')
+
+                expect(() => validateEnv()).not.toThrow()
+            })
+
+            it.each([
+                ['VITE_APP_URL', 'http://staging.example.com', 'VITE_APP_URL must use HTTPS'],
+                [
+                    'VITE_SUPABASE_URL',
+                    'http://staging.supabase.co',
+                    'VITE_SUPABASE_URL must use HTTPS',
+                ],
+                ['VITE_API_URL', 'http://api.example.com', 'VITE_API_URL must use HTTPS'],
+            ])('rejects insecure %s configuration', (name, value, message) => {
+                vi.stubEnv('VITE_APP_URL', 'https://app.example.com')
+                vi.stubEnv('VITE_SUPABASE_URL', 'https://test.supabase.co')
+                vi.stubEnv('VITE_API_URL', '/api/v1')
+                vi.stubEnv(name, value)
+
+                expect(() => validateEnv()).toThrow(message)
+            })
         })
     })
 })

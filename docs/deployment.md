@@ -101,7 +101,9 @@ preview` or by a production host.
   registration must separately be disabled in Supabase project settings.
 
 Use HTTPS for browser, API, and Auth traffic. No live project or production
-origin has been configured or verified in this repository.
+origin has been configured or verified in this repository. The repeatable
+evidence record and remaining release blockers are documented in
+[Staging Verification](staging-verification.md).
 
 ## Hosting and operational checklist
 

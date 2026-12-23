@@ -70,14 +70,35 @@ const toAuthServiceError = (error: unknown, operation: AuthOperation): AuthServi
 
     return new AuthServiceError('Something went wrong. Please try again.', 'AUTH_FAILED')
 }
-const appUrl = import.meta.env.VITE_APP_URL
+const isLoopbackHost = (hostname: string) =>
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+
+const validateOrigin = (name: string, value: string, allowRelative = false): string => {
+    if (allowRelative && value.startsWith('/') && !value.startsWith('//')) return value
+
+    let origin: URL
+    try {
+        origin = new URL(value)
+    } catch {
+        throw new Error(`Invalid ${name}. Set it to an HTTPS origin or a relative API path.`)
+    }
+
+    if (
+        origin.protocol !== 'https:' &&
+        !(origin.protocol === 'http:' && isLoopbackHost(origin.hostname))
+    ) {
+        throw new Error(`${name} must use HTTPS outside local development.`)
+    }
+
+    return value.replace(/\/+$/, '')
+}
+
+const getAppUrl = () => validateOrigin('VITE_APP_URL', import.meta.env.VITE_APP_URL)
 
 export const validateEnv = (): void => {
-    if (!appUrl) {
-        throw new Error(
-            'Missing VITE_APP_URL. Set it to the app origin (e.g. https://example.com).',
-        )
-    }
+    getAppUrl()
+    validateOrigin('VITE_SUPABASE_URL', import.meta.env.VITE_SUPABASE_URL)
+    validateOrigin('VITE_API_URL', import.meta.env.VITE_API_URL, true)
 }
 
 export const authService = {
@@ -98,7 +119,7 @@ export const authService = {
         const { data, error } = await supabase.auth.signUp({
             email,
             password,
-            options: { emailRedirectTo: `${appUrl}/dashboard` },
+            options: { emailRedirectTo: `${getAppUrl()}/dashboard` },
         })
         if (error) throw toAuthServiceError(error, 'signup')
         return data
@@ -106,7 +127,7 @@ export const authService = {
 
     async forgotPassword(email: string) {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-            redirectTo: `${appUrl}/reset-password`,
+            redirectTo: `${getAppUrl()}/reset-password`,
         })
         if (error) throw toAuthServiceError(error, 'recovery')
     },
