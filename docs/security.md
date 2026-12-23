@@ -110,6 +110,10 @@ tracked in [bastiegag/dwmc-api#2](https://github.com/bastiegag/dwmc-api/issues/2
 recreated from
 [bastiegag/dwmc-api-legacy#62](https://github.com/bastiegag/dwmc-api-legacy/issues/62).
 
+The repeatable staging verification record, including automated evidence and
+outstanding deployment/dashboard checks, is documented in
+[Staging Verification](staging-verification.md).
+
 ## Audit limitations
 
 The review did not access a live Supabase project, production artifact,
