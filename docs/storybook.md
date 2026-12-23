@@ -2,7 +2,9 @@
 
 Storybook is the visual and interaction reference for reusable UI and
 representative feature components. It is not a separate design-system package
-or a production application deployment.
+or a production application deployment. The `Vercel Deploy` GitHub Actions
+workflow deploys its independent prebuilt output only after the validated
+revision gate and environment-specific approvals.
 
 ## Commands and build
 
@@ -20,6 +22,8 @@ repository-level `vercel.json`.
 Storybook is included in `npm run validate` and the CI quality workflow.
 Storybook interaction stories are also discovered by the Vitest Storybook
 browser project in `vitest.config.ts`.
+`npm run test:vercel-deploy` covers the mocked deployment entry point and
+Storybook HTTP/header smoke checks. It does not verify the live Vercel project.
 
 ## Organization
 
@@ -120,8 +124,12 @@ and narrow the policy only if a deployed story genuinely requires it.
 The output uses Vercel's Build Output API so headers are specific to the
 Storybook deployment rather than shared through root `vercel.json`. See
 [Deployment](deployment.md) for the separate-project settings and deployed
-verification steps. A successful local build does not establish that the
-project has been configured or that the deployed headers are active.
+verification steps. The workflow checks the deployed entry point, story index,
+representative iframe and script asset, plus response headers. It cannot prove
+that stories or Docs are interactive in a browser; that remains a manual
+acceptance check. A successful local build or mocked HTTP test does not
+establish that the project has been configured or that deployed headers are
+active.
 
 ## Adding a shared component story
 

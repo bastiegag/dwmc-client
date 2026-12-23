@@ -160,6 +160,7 @@ Use the package scripts that exist in `package.json`.
 - `npm run test:e2e:ui`
 - `npm run storybook`
 - `npm run build-storybook`
+- `npm run test:vercel-deploy`
 
 The CI workflow runs formatting, linting, dependency checks, typechecking,
 unit tests, the production build, production-preview smoke tests, and the
@@ -199,8 +200,18 @@ The production-preview suite is separate from the development-server E2E
 suite. Build `dist/` first with deterministic non-secret `VITE_*` values, then
 run `npm run test:e2e:production`; it serves the generated artifact with Vite
 Preview and does not rebuild. See [Development](development.md) for the exact
-safe build command and [Deployment](deployment.md) for the current absence of
-a production hosting workflow.
+safe build command.
+
+`npm run test:vercel-deploy` exercises the actual deployment CLI entry point
+with a fake local Vercel CLI and loopback-only HTTP fixtures. It covers
+successful app and Storybook deployments, expected target and commit checks,
+stale revisions, failed required checks, missing configuration, terminal
+deployment failure, ambiguous create errors without duplicate requests,
+protected smoke requests, timeout behavior, permanent HTTP failures,
+compiled environment isolation, and Storybook security headers. These tests
+do not contact Vercel, GitHub, Supabase, or the backend and are not deployed
+verification. The workflow syntax and complete frontend validation results
+must be recorded separately from any live staging acceptance.
 
 ## Testing Guidelines
 

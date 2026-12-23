@@ -51,6 +51,9 @@ jobs:
             - name: Unit tests
               run: npm run test
 
+            - name: Vercel deployment regression tests
+              run: npm run test:vercel-deploy
+
             - name: Build
               env:
                   VITE_APP_URL: http://localhost:5185

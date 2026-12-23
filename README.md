@@ -16,10 +16,11 @@ and summaries. The companion [backend repository](https://github.com/bastiegag/d
 owns persistence, authorization, financial rules, and the API contract.
 
 > **Status:** Private local-first V1 frontend. `staging` is the default
-> integration branch; `main` is reserved for stable production releases. The
-> repository has no verified staging URL or configured frontend/backend
-> deployment pipeline. The package is `0.1.0`; `v1.0.0-beta.1` remains a
-> planned release target, not a published release. See
+> integration branch; `main` is reserved for stable production releases. An
+> opt-in GitHub Actions workflow for prebuilt Vercel app and Storybook
+> deployments is implemented but not configured or live-verified; the
+> automatic activation flag remains off. The package is `0.1.0`;
+> `v1.0.0-beta.1` remains a planned release target, not a published release. See
 > [Development and Releases](docs/RELEASING.md) and
 > [Deployment](docs/deployment.md) for the workflow and implementation status.
 
@@ -78,6 +79,7 @@ npm run test:coverage
 npm run test:e2e
 npm run test:e2e:production
 npm run test:e2e:signup-disabled
+npm run test:vercel-deploy
 npm run profile:build
 npm run storybook
 npm run build-storybook

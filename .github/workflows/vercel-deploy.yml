@@ -1,0 +1,270 @@
+name: Vercel Deploy
+
+on:
+    workflow_run:
+        workflows:
+            - CI
+        types:
+            - completed
+        branches:
+            - staging
+    workflow_dispatch:
+        inputs:
+            environment:
+                description: Deployment environment
+                required: true
+                type: choice
+                options:
+                    - staging
+                    - production
+            commit_sha:
+                description: Full commit SHA at the current authorized branch tip
+                required: true
+                type: string
+
+permissions: {}
+
+concurrency:
+    group: vercel-deployment-${{ github.event_name == 'workflow_run' && 'staging' || inputs.environment }}
+    cancel-in-progress: false
+
+jobs:
+    validate-revision:
+        if: github.event_name == 'workflow_dispatch' || vars.VERCEL_GHA_DEPLOY_ENABLED == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            actions: read
+            checks: read
+            contents: read
+        outputs:
+            commit_sha: ${{ steps.verify.outputs.commit_sha }}
+            branch: ${{ steps.verify.outputs.branch }}
+            environment: ${{ steps.request.outputs.environment }}
+        steps:
+            - name: Check out trusted deployment tooling
+              uses: actions/checkout@v7
+              with:
+                  ref: staging
+
+            - name: Set deployment request
+              id: request
+              env:
+                  DISPATCH_ENVIRONMENT: ${{ inputs.environment }}
+                  DISPATCH_COMMIT_SHA: ${{ inputs.commit_sha }}
+                  EVENT_NAME: ${{ github.event_name }}
+              run: |
+                  if [ "$EVENT_NAME" = workflow_run ]; then
+                    printf 'environment=staging\n' >> "$GITHUB_OUTPUT"
+                  else
+                    printf 'environment=%s\n' "$DISPATCH_ENVIRONMENT" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Verify the current branch tip and all required push checks
+              id: verify
+              env:
+                  DEPLOYMENT_ENVIRONMENT: ${{ steps.request.outputs.environment }}
+                  GITHUB_TOKEN: ${{ github.token }}
+                  GITHUB_REPOSITORY: ${{ github.repository }}
+                  GITHUB_EVENT_NAME: ${{ github.event_name }}
+                  GITHUB_REF_NAME: ${{ github.ref_name }}
+                  WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+                  WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+                  WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+                  WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+                  DEPLOYMENT_COMMIT_SHA: ${{ inputs.commit_sha }}
+              run: node scripts/verify-vercel-revision.mjs
+
+    deploy-application:
+        needs: validate-revision
+        if: needs.validate-revision.result == 'success'
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        environment:
+            name: ${{ needs.validate-revision.outputs.environment }}
+        permissions:
+            actions: read
+            checks: read
+            contents: read
+        env:
+            DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
+            DEPLOYMENT_PROJECT: app
+            DEPLOYMENT_COMMIT_SHA: ${{ needs.validate-revision.outputs.commit_sha }}
+            DEPLOYMENT_SOURCE_DIR: ${{ github.workspace }}/source
+            DEPLOYMENT_RESULT_PATH: deployment-result-${{ needs.validate-revision.outputs.environment }}-app.json
+            VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+            VERCEL_PROJECT_ID_APP: ${{ vars.VERCEL_PROJECT_ID_APP }}
+            APP_EXPECTED_URL: ${{ vars.APP_EXPECTED_URL }}
+            APP_EXPECTED_API_URL: ${{ vars.APP_EXPECTED_API_URL }}
+            APP_EXPECTED_SUPABASE_URL: ${{ vars.APP_EXPECTED_SUPABASE_URL }}
+            APP_EXPECTED_VITE_APP_URL: ${{ vars.APP_EXPECTED_VITE_APP_URL }}
+            APP_EXPECTED_VITE_SIGNUP: ${{ vars.APP_EXPECTED_VITE_SIGNUP }}
+            APP_FORBIDDEN_API_URL: ${{ vars.APP_FORBIDDEN_API_URL }}
+            APP_FORBIDDEN_SUPABASE_URL: ${{ vars.APP_FORBIDDEN_SUPABASE_URL }}
+        steps:
+            - name: Check out trusted deployment tooling
+              uses: actions/checkout@v7
+              with:
+                  ref: staging
+
+            - name: Check out validated revision
+              uses: actions/checkout@v7
+              with:
+                  ref: ${{ needs.validate-revision.outputs.commit_sha }}
+                  path: source
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+                  cache-dependency-path: source/package-lock.json
+
+            - name: Install dependencies without deployment credentials
+              working-directory: source
+              run: npm ci
+
+            - name: Pull the selected Vercel environment
+              working-directory: source
+              env:
+                  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_APP }}
+                  VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+                  VERCEL_PROJECT_ID_APP: ${{ vars.VERCEL_PROJECT_ID_APP }}
+                  DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
+              run: |
+                  if [ "$DEPLOYMENT_ENVIRONMENT" = production ]; then
+                    npx --yes vercel@69.9.0 pull --yes --environment=production --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
+                  else
+                    npx --yes vercel@69.9.0 pull --yes --environment=preview --git-branch=staging --project="$VERCEL_PROJECT_ID_APP" --scope="$VERCEL_ORG_ID" --no-color --no-retry
+                  fi
+
+            - name: Verify pulled browser configuration and isolation
+              run: node scripts/verify-vercel-env.mjs
+
+            - name: Build the Vercel prebuilt artifact
+              working-directory: source
+              env:
+                  DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
+              run: |
+                  if [ "$DEPLOYMENT_ENVIRONMENT" = production ]; then
+                    npx --yes vercel@69.9.0 build --yes --prod --no-color --no-retry
+                  else
+                    npx --yes vercel@69.9.0 build --yes --environment=preview --no-color --no-retry
+                  fi
+
+            - name: Recheck branch tip and required checks before deployment
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  GITHUB_REPOSITORY: ${{ github.repository }}
+                  GITHUB_EVENT_NAME: ${{ github.event_name }}
+                  GITHUB_REF_NAME: ${{ github.ref_name }}
+                  WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+                  WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+                  WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+                  WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+              run: node scripts/verify-vercel-revision.mjs
+
+            - name: Deploy, inspect, and smoke-test the application
+              id: deploy
+              env:
+                  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_APP }}
+                  VERCEL_PROTECTION_BYPASS_APP: ${{ secrets.VERCEL_PROTECTION_BYPASS_APP }}
+              run: node scripts/deploy-vercel.mjs
+
+            - name: Record deployment result
+              if: always()
+              env:
+                  JOB_RESULT: ${{ job.status }}
+                  DEPLOY_STEP_RESULT: ${{ steps.deploy.outcome }}
+              run: node scripts/finalize-vercel-report.mjs
+
+            - name: Upload deployment result
+              if: always()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vercel-${{ needs.validate-revision.outputs.environment }}-application-${{ github.run_id }}
+                  path: ${{ env.DEPLOYMENT_RESULT_PATH }}
+                  if-no-files-found: warn
+                  retention-days: 30
+
+    deploy-storybook:
+        needs: validate-revision
+        if: needs.validate-revision.result == 'success'
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        environment:
+            name: ${{ needs.validate-revision.outputs.environment }}
+        permissions:
+            actions: read
+            checks: read
+            contents: read
+        env:
+            DEPLOYMENT_ENVIRONMENT: ${{ needs.validate-revision.outputs.environment }}
+            DEPLOYMENT_PROJECT: storybook
+            DEPLOYMENT_COMMIT_SHA: ${{ needs.validate-revision.outputs.commit_sha }}
+            DEPLOYMENT_SOURCE_DIR: ${{ github.workspace }}/source
+            DEPLOYMENT_RESULT_PATH: deployment-result-${{ needs.validate-revision.outputs.environment }}-storybook.json
+            VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+            VERCEL_PROJECT_ID_STORYBOOK: ${{ vars.VERCEL_PROJECT_ID_STORYBOOK }}
+            STORYBOOK_EXPECTED_URL: ${{ vars.STORYBOOK_EXPECTED_URL }}
+        steps:
+            - name: Check out trusted deployment tooling
+              uses: actions/checkout@v7
+              with:
+                  ref: staging
+
+            - name: Check out validated revision
+              uses: actions/checkout@v7
+              with:
+                  ref: ${{ needs.validate-revision.outputs.commit_sha }}
+                  path: source
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+                  cache-dependency-path: source/package-lock.json
+
+            - name: Install dependencies without deployment credentials
+              working-directory: source
+              run: npm ci
+
+            - name: Build isolated Storybook Vercel artifact
+              working-directory: source
+              run: npm run build-storybook:vercel
+
+            - name: Recheck branch tip and required checks before deployment
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  GITHUB_REPOSITORY: ${{ github.repository }}
+                  GITHUB_EVENT_NAME: ${{ github.event_name }}
+                  GITHUB_REF_NAME: ${{ github.ref_name }}
+                  WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+                  WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+                  WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+                  WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+              run: node scripts/verify-vercel-revision.mjs
+
+            - name: Deploy, inspect, and smoke-test Storybook
+              id: deploy
+              env:
+                  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN_STORYBOOK }}
+                  VERCEL_PROTECTION_BYPASS_STORYBOOK: ${{ secrets.VERCEL_PROTECTION_BYPASS_STORYBOOK }}
+              run: node scripts/deploy-vercel.mjs
+
+            - name: Record deployment result
+              if: always()
+              env:
+                  JOB_RESULT: ${{ job.status }}
+                  DEPLOY_STEP_RESULT: ${{ steps.deploy.outcome }}
+              run: node scripts/finalize-vercel-report.mjs
+
+            - name: Upload deployment result
+              if: always()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vercel-${{ needs.validate-revision.outputs.environment }}-storybook-${{ github.run_id }}
+                  path: ${{ env.DEPLOYMENT_RESULT_PATH }}
+                  if-no-files-found: warn
+                  retention-days: 30
