@@ -75,6 +75,7 @@ module.exports = {
         doNotFollow: {
             path: 'node_modules',
         },
-        exclude: '(^|/)(dist|storybook-static|coverage|playwright-report|test-results)(/|$)',
+        exclude:
+            '(^|/)(dist|storybook-static|[.]vercel|coverage|playwright-report|test-results)(/|$)',
     },
 }

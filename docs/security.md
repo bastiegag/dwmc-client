@@ -91,11 +91,18 @@ any future raw HTML, URL, or DOM sink explicitly.
 ## Deployment requirements not verified
 
 No production host, served response, or production API origin was available
-for review. HTTPS, trusted API routing, CSP, HSTS, anti-framing, MIME-sniffing,
-Referrer-Policy, Permissions-Policy, source-map publication, and Storybook
-exposure remain deployment checks—not confirmed vulnerabilities or verified
-controls. An absent CSP meta tag does not prove that the hosting response lacks
-a CSP header.
+for review. HTTPS, trusted API routing, application CSP, HSTS, anti-framing,
+MIME-sniffing, Referrer-Policy, Permissions-Policy, source-map publication,
+and Storybook's deployed policy remain deployment checks—not confirmed
+vulnerabilities or verified controls. Storybook's Vercel Build Output API
+configuration now defines response headers in its build output; this does not
+prove that the separate Vercel project consumes that output or that deployed
+responses include those headers. An absent CSP meta tag does not prove that
+the hosting response lacks a CSP header.
+
+The Storybook CSP sources, justified exceptions, and Vercel project settings
+are documented in [Storybook](storybook.md#storybook-deployment-security) and
+[Deployment](deployment.md#hosting-and-operational-checklist).
 
 The private-beta deployment checklist is documented in
 [Deployment](deployment.md). The related backend deployment-security work is
@@ -107,7 +114,7 @@ recreated from
 
 The review did not access a live Supabase project, production artifact,
 deployed response headers, or production API origin. It did not establish the
-private-beta signup setting, transport security, public Storybook policy, or
+private-beta signup setting, transport security, deployed Storybook policy, or
 source-map policy. Frontend tests cannot prove these external controls.
 Preserve these as explicit release verification items rather than treating
 them as solved by the UI flag or audit status.

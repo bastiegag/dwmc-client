@@ -34,6 +34,7 @@
         "test:e2e:ui": "playwright test --ui",
         "storybook": "storybook dev -p 6006",
         "build-storybook": "storybook build",
+        "build-storybook:vercel": "npm run build-storybook && node scripts/prepare-storybook-vercel.mjs",
         "prepare": "husky",
         "validate": "npm run format:check && npm run lint && npm run check:dependencies && npm run typecheck && npm run test && npm run build && npm run build-storybook"
     },

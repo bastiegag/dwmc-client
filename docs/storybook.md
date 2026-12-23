@@ -1,8 +1,8 @@
 # Storybook
 
-Storybook is the local visual and interaction reference for reusable UI and
+Storybook is the visual and interaction reference for reusable UI and
 representative feature components. It is not a separate design-system package
-or a production deployment.
+or a production application deployment.
 
 ## Commands and build
 
@@ -12,8 +12,10 @@ npm run build-storybook
 ```
 
 The development server uses port `6006`. The static build writes to
-`storybook-static/`. The repository has no Storybook publishing or hosting
-workflow; do not assume stories are publicly deployed.
+`storybook-static/`. `npm run build-storybook:vercel` creates a Vercel Build
+Output API deployment in `.vercel/output/`; it is intended for the separate
+Storybook Vercel project and does not change the application project's
+repository-level `vercel.json`.
 
 Storybook is included in `npm run validate` and the CI quality workflow.
 Storybook interaction stories are also discovered by the Vitest Storybook
@@ -79,6 +81,47 @@ authentication-link states; it does not enable a real registration service.
 The Vitest Storybook project stubs the Signup flag in
 `.storybook/vitest.setup.ts`, independently of the shell environment. The
 regular unit-test project and production application flag are unchanged.
+
+## Storybook deployment security
+
+The Storybook Vercel output applies these response headers to every served
+path:
+
+- `Content-Security-Policy` restricts scripts, network connections, frames,
+  images, fonts, workers, and other resource types to this deployment by
+  default. `frame-ancestors 'self'` permits only same-origin embedding so the
+  Storybook manager can load its preview iframe; `frame-src 'self'` restricts
+  the manager to that preview.
+- `X-Frame-Options: SAMEORIGIN` is the compatible anti-framing fallback.
+- `Referrer-Policy: strict-origin-when-cross-origin` limits cross-origin
+  referrer detail.
+- `Permissions-Policy: camera=(), geolocation=(), microphone=()` disables
+  unused device capabilities.
+- `X-Content-Type-Options: nosniff` prevents MIME-type sniffing.
+
+The policy allows `https://fonts.googleapis.com` for the Montserrat stylesheet
+imported by the shared application styles, including its stylesheet connection,
+and `https://fonts.gstatic.com` for Google Font files; Storybook's bundled
+fonts are served from this deployment. `data:` and `blob:` images are limited
+to inline SVG icons and Docs file-preview URLs, while `blob:` workers support
+Storybook's documentation syntax highlighter. Inline styles are allowed
+because Storybook's generated manager/preview HTML and runtime styling require
+them. Inline scripts are not broadly allowed:
+SHA-256 hashes are generated from the inline scripts in the built HTML and
+allow only those exact bootstrap scripts. `connect-src 'self'` deliberately
+does not allow the loopback-only API/Auth test origins used in local Storybook
+tests.
+
+The CSP is assembled from the built HTML so script hashes stay synchronized
+with the Storybook version and output. Do not add broad script, network, or
+wildcard source allowances to work around a violation; identify the resource
+and narrow the policy only if a deployed story genuinely requires it.
+
+The output uses Vercel's Build Output API so headers are specific to the
+Storybook deployment rather than shared through root `vercel.json`. See
+[Deployment](deployment.md) for the separate-project settings and deployed
+verification steps. A successful local build does not establish that the
+project has been configured or that the deployed headers are active.
 
 ## Adding a shared component story
 
@@ -165,7 +208,8 @@ uncaught page errors. The test blocked non-local requests and stubbed the
 shared stylesheet's Google Fonts request; no Auth/API request reached an
 external host.
 
-Storybook is not currently published or hosted by a repository workflow. The
-static build is a local review artifact; its configured API/Auth URLs are
-loopback-only test endpoints, and no production environment file or real
-credentials should be included when building or publishing it.
+Storybook publication is managed by the separate Vercel project, not a
+repository workflow. Its configured API/Auth URLs are loopback-only test
+endpoints, and no production environment file or real credentials should be
+included when building or publishing it. The hosting project and deployed
+header behavior still require manual verification after configuration.
