@@ -79,22 +79,67 @@ selection mechanism; linking is not required. The [project selection
 precedence](https://vercel.com/docs/cli/global-options#project) is command
 `--project` flag, then `VERCEL_PROJECT_ID`, then `.vercel/project.json`. The
 workflow therefore removes `vercel link` and command-level project/scope
-overrides, so `pull`, `build`, `deploy`, `inspect`, and `promote` all use the
-selected job environment's IDs. If Vercel rejects `pull` or a later command,
-the job still fails; this change does not broaden token permissions or mask
-project access errors.
+overrides, so `pull`, `build`, `deploy`, and `promote` all use the selected job
+environment's IDs. The direct deployment API read is separately scoped with
+the configured team ID and the same project-scoped token. If Vercel rejects a
+CLI command or API read, the job still fails; this change does not broaden
+token permissions or mask project access errors.
 
 Before pulling or building, each job verifies that `VERCEL_PROJECT_ID`
 matches its app- or Storybook-specific GitHub Environment variable and prints
 only the selected environment, organization ID, and project ID. These
 identifiers are not credentials. The deployment script rechecks the mapping,
-then verifies that Vercel's authenticated deployment inspection returns the
-expected `projectId` and `ownerId` before smoke tests or production
-promotion. Vercel documents those fields in its [deployment inspection
-response](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url).
-The target and actual IDs are recorded in the deployment artifact and job
-summary; a mismatch or missing identity fails closed. No token or protection
-bypass value is included in diagnostics.
+then parses only the deployment ID and URL from `vercel deploy --json`. The
+pinned `@vercel/cli-support@69.10.0` source shows that its `inspect --json`
+renderer projects a limited CLI view: it omits `ownerId`, `projectId`, and
+deployment `meta`, and renders a null Preview target as the string `"preview"`.
+Those CLI fields therefore cannot establish deployment identity.
+
+The deployment script instead polls Vercel's authenticated
+[`GET /v13/deployments/{idOrUrl}` API](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url)
+for the exact ID returned by deployment creation. It sends the project-scoped
+token as a bearer header and `teamId=VERCEL_ORG_ID` plus
+`withGitRepoInfo=true` as query parameters. The owner response must report the
+exact deployment ID, project ID, owner ID, URL, target, readiness state, and
+runner-stamped `meta.githubCommitSha`; a returned Git source SHA is also
+cross-checked. Missing identity fields fail closed rather than falling back to
+configured values. Vercel's API represents a Preview deployment with
+`target: null` (and can report `staging` for a staging alias); production must
+report `target: "production"`. The deployment artifact and job summary record
+the actual IDs, target, status, commit, and assigned aliases. Before success,
+the API must confirm `aliasAssigned: true` and include the exact expected
+domain. API reads have bounded retries only for transient network/HTTP errors,
+and their timeout covers response-body consumption. API response bodies,
+tokens, and protection-bypass values are never included in reports.
+
+#### Inspection verification record
+
+- **Source/API contract:** inspected the pinned `vercel@69.10.0` launcher and
+  `@vercel/cli-support@69.10.0` JSON renderer, and checked Vercel's documented
+  deployment lookup schema. The CLI renderer's narrow fields explain why it
+  cannot establish owner/project/commit identity; Vercel's owner-authenticated
+  API response is now the source for those checks. The Vercel launcher can
+  select a platform-native binary, so deployment verification does not depend
+  on the CLI's inspection formatting.
+- **Automated local validation:** `npm run test:vercel-deploy` passed (39
+  tests), and `npm run validate` passed (format, lint, dependency checks,
+  type-check, 311 Vitest files / 1,760 tests, deployment regressions, app
+  build, and Storybook build). Synthetic executable tests cover app and
+  Storybook paths, REST request identity/scope, missing or mismatched fields,
+  null Preview target handling, rate limits, authentication failures, body
+  timeouts, terminal states, aliases, and production promotion. These tests
+  make no Vercel requests and create no deployments.
+- **Deployed verification:** not performed. The reported staging deployment
+  reached the inspection step but its report showed actual owner/project as
+  unavailable. No credentials were used and no replacement deployment was
+  created for this fix.
+- **Outstanding manual check/release blocker:** an authorized operator must
+  reconcile and inspect the already-created staging deployment by its ID (or
+  find it by the exact requested SHA and branch metadata), then verify its
+  owner, project, SHA, readiness, Preview target, and assigned staging domain
+  using the procedure below. Do not create another deployment to perform this
+  check. Automatic staging acceptance remains unverified until that evidence
+  is recorded.
 
 ### Vercel CLI dependency audit and overrides
 
@@ -225,14 +270,61 @@ smoke request fails safely.
   isolation, and Vercel Git production behavior before enabling this path.
 
 Deployment creation and promotion are mutating operations and are never
-retried after an error or timeout. If Vercel's response is ambiguous, inspect
-the project's deployment list for the exact commit SHA and `githubCommitRef`
-metadata, then verify the deployment ID, target, aliases, and status before
-deciding whether to rerun. Do not blindly resubmit. Safe inspection reads and
-smoke-test GET requests have explicit bounded timeouts and bounded retries;
-permanent HTTP failures are not retried. Workflow concurrency prevents
-overlapping deployment runs for the same target environment; a new branch-tip
-check prevents a queued or slow run from deploying a stale commit.
+retried after an error or timeout. If Vercel's response is ambiguous, reconcile
+the existing deployment before considering another run; never blindly
+resubmit. Safe API inspection reads and smoke-test GET requests have explicit
+bounded timeouts and bounded retries; permanent HTTP failures are not retried.
+Workflow concurrency prevents overlapping deployment runs for the same target
+environment; a new branch-tip check prevents a queued or slow run from
+deploying a stale commit.
+
+#### Reconcile an existing deployment without creating a duplicate
+
+When deployment creation succeeded but verification failed, do not rerun the
+deployment job. Use the deployment ID in the job output/report if available.
+If the CLI response was lost, locate the existing deployment in the correct
+Vercel project's Deployments page using the requested full commit SHA and
+`githubCommitRef` metadata; record its ID before proceeding. With the
+project-scoped token already available to an authorized operator, the
+read-only equivalent is:
+
+```bash
+node --input-type=module <<'NODE'
+const { DEPLOYMENT_ID, VERCEL_ORG_ID, VERCEL_TOKEN } = process.env
+if (!DEPLOYMENT_ID || !VERCEL_ORG_ID || !VERCEL_TOKEN) {
+  throw new Error('Set DEPLOYMENT_ID, VERCEL_ORG_ID, and VERCEL_TOKEN in the local environment.')
+}
+const url = new URL(
+  `https://api.vercel.com/v13/deployments/${encodeURIComponent(DEPLOYMENT_ID)}`,
+)
+url.searchParams.set('teamId', VERCEL_ORG_ID)
+url.searchParams.set('withGitRepoInfo', 'true')
+const response = await fetch(url, {
+  headers: { accept: 'application/json', authorization: `Bearer ${VERCEL_TOKEN}` },
+  signal: AbortSignal.timeout(15_000),
+})
+if (!response.ok) throw new Error(`Vercel deployment lookup returned HTTP ${response.status}.`)
+const deployment = await response.json()
+console.log(JSON.stringify({
+  id: deployment.id,
+  ownerId: deployment.ownerId,
+  projectId: deployment.projectId,
+  url: deployment.url,
+  readyState: deployment.readyState,
+  target: deployment.target,
+  commit: deployment.meta?.githubCommitSha ?? deployment.gitSource?.sha ?? null,
+  aliasAssigned: deployment.aliasAssigned,
+  aliases: deployment.alias ?? [],
+}, null, 2))
+NODE
+```
+
+Do not paste a token into the command, URL, issue, or workflow log. Confirm
+the reported owner/project/deployment IDs, commit, `readyState`, Preview or
+production target, `aliasAssigned`, and exact intended domain against the
+selected GitHub Environment before deciding next steps. A 401/403 or omitted
+owner-only fields is a verification failure, not a reason to weaken token
+scope or retry deployment creation.
 
 ### Safe cutover and previews
 
