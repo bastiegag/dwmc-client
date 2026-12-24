@@ -62,10 +62,39 @@ for a Vercel-side rebuild. Both the normal CI job and each deployment job run
 `npm ci --prefix tools/vercel` followed by a blocking
 `npm audit --prefix tools/vercel`. In deployment jobs these steps complete
 before any Vercel token is added to a step environment. A failed install,
-version check, or audit prevents link, pull, build, and deploy steps from
-running. The app project and Storybook project are linked separately with
-`vercel link --yes --scope ... --project ...`; each link file is checked against
-the selected organization and project IDs before continuing.
+version check, or audit prevents pull, build, and deploy steps from running.
+The jobs target the existing projects directly through `VERCEL_ORG_ID` and
+`VERCEL_PROJECT_ID`; application and Storybook each map their distinct project
+variable into `VERCEL_PROJECT_ID`. They do not run `vercel link`.
+
+### Vercel CI project targeting and the staging link failure
+
+The first manual staging deployment stopped at `vercel link` with
+`Retrieving project… Error: Could not retrieve Project Settings.` That step
+performed an unnecessary project-link/settings lookup before the deployment
+could use the configured project identifiers. Vercel's [CI/CD documentation](https://vercel.com/docs/cli/deploying-from-cli#deploying-from-a-ci/cd-pipeline)
+and [global options reference](https://vercel.com/docs/cli/global-options#project)
+document `VERCEL_ORG_ID` together with `VERCEL_PROJECT_ID` as the CI project
+selection mechanism; linking is not required. The [project selection
+precedence](https://vercel.com/docs/cli/global-options#project) is command
+`--project` flag, then `VERCEL_PROJECT_ID`, then `.vercel/project.json`. The
+workflow therefore removes `vercel link` and command-level project/scope
+overrides, so `pull`, `build`, `deploy`, `inspect`, and `promote` all use the
+selected job environment's IDs. If Vercel rejects `pull` or a later command,
+the job still fails; this change does not broaden token permissions or mask
+project access errors.
+
+Before pulling or building, each job verifies that `VERCEL_PROJECT_ID`
+matches its app- or Storybook-specific GitHub Environment variable and prints
+only the selected environment, organization ID, and project ID. These
+identifiers are not credentials. The deployment script rechecks the mapping,
+then verifies that Vercel's authenticated deployment inspection returns the
+expected `projectId` and `ownerId` before smoke tests or production
+promotion. Vercel documents those fields in its [deployment inspection
+response](https://vercel.com/docs/rest-api/deployments/get-a-deployment-by-id-or-url).
+The target and actual IDs are recorded in the deployment artifact and job
+summary; a mismatch or missing identity fails closed. No token or protection
+bypass value is included in diagnostics.
 
 ### Vercel CLI dependency audit and overrides
 
@@ -96,11 +125,12 @@ The application lockfile audit is not a substitute for this isolated tooling
 audit.
 
 The workflow records a SHA-256 digest of the local Build Output API tree,
-requested and Vercel-reported commit SHAs, deployment ID and target, domain
-assignment, and individual smoke results in a redacted job summary and a
-30-day result artifact. The digest identifies the artifact prepared on the
-runner; Vercel does not provide a matching served-artifact digest in this
-workflow, so the digest is not a byte-for-byte remote attestation.
+requested and Vercel-reported commit SHAs, deployment ID and target,
+configured and inspected Vercel organization/project IDs, domain assignment,
+and individual smoke results in a redacted job summary and a 30-day result
+artifact. The digest identifies the artifact prepared on the runner; Vercel
+does not provide a matching served-artifact digest in this workflow, so the
+digest is not a byte-for-byte remote attestation.
 
 ### GitHub Environments and required values
 
@@ -120,8 +150,8 @@ be independent:
 | `VERCEL_PROTECTION_BYPASS_APP`       | Secret, when protection is enabled | App-only Protection Bypass for Automation value for smoke requests.                                                                                                   |
 | `VERCEL_PROTECTION_BYPASS_STORYBOOK` | Secret, when protection is enabled | Storybook-only Protection Bypass for Automation value.                                                                                                                |
 | `VERCEL_ORG_ID`                      | Variable                           | Vercel account/team ID owning both projects.                                                                                                                          |
-| `VERCEL_PROJECT_ID_APP`              | Variable                           | Application project ID.                                                                                                                                               |
-| `VERCEL_PROJECT_ID_STORYBOOK`        | Variable                           | Separate Storybook project ID.                                                                                                                                        |
+| `VERCEL_PROJECT_ID_APP`              | Variable                           | Application project ID; the app job maps it to the Vercel CLI's `VERCEL_PROJECT_ID`.                                                                                  |
+| `VERCEL_PROJECT_ID_STORYBOOK`        | Variable                           | Separate Storybook project ID; the Storybook job maps it to the Vercel CLI's `VERCEL_PROJECT_ID`.                                                                     |
 | `APP_EXPECTED_URL`                   | Variable                           | Intended HTTPS app deployment/domain URL for this Environment.                                                                                                        |
 | `APP_EXPECTED_VITE_APP_URL`          | Variable                           | Exact `VITE_APP_URL`; its origin must match `APP_EXPECTED_URL`.                                                                                                       |
 | `APP_EXPECTED_API_URL`               | Variable                           | Exact `VITE_API_URL` and expected staging/production API origin. Must be absolute HTTPS.                                                                              |
