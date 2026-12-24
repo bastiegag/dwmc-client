@@ -12,6 +12,7 @@ import { deploymentHelpers } from './deploy-vercel.mjs'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const deployScript = path.join(repositoryRoot, 'scripts/deploy-vercel.mjs')
+const finalizeReportScript = path.join(repositoryRoot, 'scripts/finalize-vercel-report.mjs')
 const deployWorkflow = path.join(repositoryRoot, '.github/workflows/vercel-deploy.yml')
 const commitSha = 'a'.repeat(40)
 const secret = 'synthetic-vercel-token-never-print'
@@ -95,6 +96,64 @@ const createSandbox = async (project, { missingDashboard = false, appBundle } = 
 
     const cliLog = path.join(directory, 'cli.jsonl')
     const targetLog = path.join(directory, 'targets.jsonl')
+    const apiLog = path.join(directory, 'vercel-api.jsonl')
+    const apiMock = path.join(directory, 'mock-vercel-api.mjs')
+    await writeFile(
+        apiMock,
+        `import fs from 'node:fs'
+const originalFetch = globalThis.fetch
+let requestIndex = 0
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(input)
+  if (url.origin !== 'https://api.vercel.com') return originalFetch(input, init)
+  const authorization = new Headers(init.headers).get('authorization')
+  fs.appendFileSync(process.env.MOCK_API_LOG, JSON.stringify({
+    url: url.href,
+    method: init.method || 'GET',
+    authorizationPresent: Boolean(authorization),
+    authorization: authorization || null
+  }) + '\\n')
+  const sequence = JSON.parse(process.env.MOCK_API_SEQUENCE || '[]')
+  const item = sequence[Math.min(requestIndex++, sequence.length - 1)] || {}
+  if (item.delayMs) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, item.delayMs)
+      init.signal?.addEventListener('abort', () => {
+        clearTimeout(timer)
+        reject(new DOMException('Request aborted', 'AbortError'))
+      }, { once: true })
+    })
+  }
+  const expectedUrl = process.env.APP_EXPECTED_URL || process.env.STORYBOOK_EXPECTED_URL
+  const target = process.env.MOCK_TARGET === 'null'
+    ? null
+    : process.env.MOCK_TARGET || (process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : null)
+  const body = item.body || {
+    id: item.id || 'dpl_synthetic',
+    ownerId: item.ownerId || process.env.MOCK_INSPECT_OWNER_ID || process.env.VERCEL_ORG_ID,
+    projectId: item.projectId || process.env.MOCK_INSPECT_PROJECT_ID || process.env.VERCEL_PROJECT_ID,
+    url: item.url || process.env.MOCK_DEPLOYMENT_URL,
+    readyState: item.readyState || process.env.MOCK_READY_STATE || 'READY',
+    target: Object.hasOwn(item, 'target') ? item.target : target,
+    aliasAssigned: item.aliasAssigned ?? process.env.MOCK_ALIAS_ASSIGNED !== 'false',
+    alias: item.alias || (process.env.MOCK_ALIASES
+      ? JSON.parse(process.env.MOCK_ALIASES)
+      : [new URL(expectedUrl).hostname]),
+    meta: item.meta || {
+      githubCommitSha: process.env.MOCK_COMMIT_SHA || process.env.DEPLOYMENT_COMMIT_SHA
+    },
+    ...(item.gitSource ? { gitSource: item.gitSource } : {})
+  }
+  for (const field of (process.env.MOCK_OMIT_FIELDS || '').split(',').filter(Boolean)) {
+    delete body[field]
+  }
+  return new Response(JSON.stringify(body), {
+    status: item.status || 200,
+    headers: { 'content-type': 'application/json' }
+  })
+}
+`,
+    )
     const vercelCli = path.join(cliDirectory, 'vercel')
     await writeFile(
         vercelCli,
@@ -108,22 +167,15 @@ fs.appendFileSync(process.env.MOCK_TARGET_LOG, JSON.stringify({
 }) + '\\n')
 if (args[0] === 'deploy') {
   if (process.env.MOCK_DEPLOY_FAILURE === 'true') process.exit(7)
-  console.log(JSON.stringify({ id: 'dpl_synthetic', url: 'deployment-synthetic.vercel.app' }))
-  process.exit(0)
-}
-if (args[0] === 'inspect') {
-  const failed = process.env.MOCK_READY_STATE === 'ERROR'
   console.log(JSON.stringify({
     id: 'dpl_synthetic',
-    url: 'deployment-synthetic.vercel.app',
-    ownerId: process.env.MOCK_INSPECT_OWNER_ID || process.env.VERCEL_ORG_ID,
-    projectId: process.env.MOCK_INSPECT_PROJECT_ID || process.env.VERCEL_PROJECT_ID,
-    readyState: process.env.MOCK_READY_STATE || 'READY',
-    target: process.env.MOCK_TARGET || (process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : 'preview'),
-    meta: { githubCommitSha: process.env.DEPLOYMENT_COMMIT_SHA },
-    aliases: [new URL(process.env.APP_EXPECTED_URL || process.env.STORYBOOK_EXPECTED_URL).hostname]
+    url: process.env.MOCK_DEPLOYMENT_URL,
+    name: process.env.DEPLOYMENT_PROJECT,
+    projectId: process.env.VERCEL_PROJECT_ID,
+    target: process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : null,
+    readyState: 'READY',
+    inspectorUrl: 'https://vercel.com/team-synthetic/project-synthetic/dpl_synthetic'
   }))
-  if (failed) process.exit(1)
   process.exit(0)
 }
 if (args[0] === 'promote') {
@@ -151,6 +203,7 @@ process.exit(9)
         VERCEL_TOKEN: secret,
         VERCEL_PROTECTION_BYPASS_APP: 'synthetic-app-bypass',
         VERCEL_PROTECTION_BYPASS_STORYBOOK: 'synthetic-storybook-bypass',
+        MOCK_DEPLOYMENT_URL: expectedUrl,
         APP_EXPECTED_URL: expectedUrl,
         STORYBOOK_EXPECTED_URL: expectedUrl,
         APP_EXPECTED_VITE_APP_URL: expectedUrl,
@@ -160,11 +213,14 @@ process.exit(9)
         APP_FORBIDDEN_SUPABASE_URL: 'https://auth.production.example',
         MOCK_CLI_LOG: cliLog,
         MOCK_TARGET_LOG: targetLog,
+        MOCK_API_LOG: apiLog,
         GITHUB_STEP_SUMMARY: path.join(directory, 'summary.md'),
     }
     return {
         cliLog,
         targetLog,
+        apiLog,
+        apiMock,
         directory,
         environment,
         server,
@@ -179,7 +235,7 @@ const execute = (sandbox, environmentOverrides = {}, unsetEnvironmentVariables =
     new Promise(async (resolve, reject) => {
         const environment = { ...process.env, ...sandbox.environment, ...environmentOverrides }
         for (const variable of unsetEnvironmentVariables) delete environment[variable]
-        const child = spawn(process.execPath, [deployScript], {
+        const child = spawn(process.execPath, ['--import', sandbox.apiMock, deployScript], {
             cwd: repositoryRoot,
             env: environment,
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -194,6 +250,49 @@ const execute = (sandbox, environmentOverrides = {}, unsetEnvironmentVariables =
 
 const readReport = async (sandbox) =>
     JSON.parse(await readFile(sandbox.environment.DEPLOYMENT_RESULT_PATH, 'utf8'))
+
+const readApiRequests = async (sandbox) =>
+    (await readFile(sandbox.apiLog, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+
+test('fallback deployment reports identify unavailable target and aliases', async (t) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'vercel-report-test-'))
+    const reportPath = path.join(directory, 'deployment-result.json')
+    const summaryPath = path.join(directory, 'summary.md')
+    t.after(() => rm(directory, { recursive: true, force: true }))
+
+    const child = spawn(process.execPath, [finalizeReportScript], {
+        cwd: repositoryRoot,
+        env: {
+            ...process.env,
+            DEPLOYMENT_RESULT_PATH: reportPath,
+            DEPLOYMENT_ENVIRONMENT: 'staging',
+            DEPLOYMENT_PROJECT: 'app',
+            DEPLOYMENT_COMMIT_SHA: commitSha,
+            VERCEL_ORG_ID: 'team_synthetic',
+            VERCEL_PROJECT_ID: 'prj_app_synthetic',
+            APP_EXPECTED_URL: 'https://app.staging.example',
+            GITHUB_STEP_SUMMARY: summaryPath,
+        },
+        stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    const code = await new Promise((resolve, reject) => {
+        child.on('error', reject)
+        child.on('close', resolve)
+    })
+    assert.equal(code, 0, stderr)
+
+    const report = JSON.parse(await readFile(reportPath, 'utf8'))
+    const summary = await readFile(summaryPath, 'utf8')
+    assert.equal(report.actualVercelTarget, 'unavailable')
+    assert.deepEqual(report.assignedDomains, [])
+    assert.match(summary, /Actual Vercel target: unavailable/)
+    assert.match(summary, /Assigned domains: none/)
+})
 
 test('both deployment jobs select their own Vercel project through environment IDs without linking', async () => {
     const workflow = await readFile(deployWorkflow, 'utf8')
@@ -244,6 +343,7 @@ test('the executable deployment entry point deploys a validated prebuilt app and
         supabase: { status: 'passed' },
     })
     assert.equal(calls.filter((args) => args[0] === 'deploy').length, 1)
+    assert.equal(calls.filter((args) => args[0] === 'inspect').length, 0)
     assert.equal(
         calls.some((args) => args[0] === 'link'),
         false,
@@ -257,6 +357,13 @@ test('the executable deployment entry point deploys a validated prebuilt app and
     assert(!JSON.stringify(report).includes(secret))
     assert(!result.stdout.includes(secret))
     assert(sandbox.server.requests.every((request) => request.bypass === 'synthetic-app-bypass'))
+    const apiRequests = await readApiRequests(sandbox)
+    assert.equal(apiRequests.length, 1)
+    assert.equal(apiRequests[0].method, 'GET')
+    assert.equal(new URL(apiRequests[0].url).pathname, '/v13/deployments/dpl_synthetic')
+    assert.equal(new URL(apiRequests[0].url).searchParams.get('teamId'), 'team_synthetic')
+    assert.equal(new URL(apiRequests[0].url).searchParams.get('withGitRepoInfo'), 'true')
+    assert.equal(apiRequests[0].authorization, `Bearer ${secret}`)
     const targets = (await readFile(sandbox.targetLog, 'utf8'))
         .trim()
         .split('\n')
@@ -377,8 +484,63 @@ test('failed Vercel deployments retain the observed terminal status and commit S
     assert.equal(result.code, 1)
     assert.equal(report.deploymentStatus, 'ERROR')
     assert.equal(report.actualDeployedCommitSha, commitSha)
-    assert.match(report.failure, /inspection failed/)
+    assert.match(report.failure, /terminal status ERROR/)
     assert(!JSON.stringify(report).includes(secret))
+})
+
+test('deployment inspection fails closed when the API omits required identity or commit fields', async (t) => {
+    for (const field of [
+        'id',
+        'ownerId',
+        'projectId',
+        'url',
+        'readyState',
+        'target',
+        'aliasAssigned',
+        'meta',
+    ]) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, { MOCK_OMIT_FIELDS: field })
+        const report = await readReport(sandbox)
+
+        assert.equal(result.code, 1, `expected omitted ${field} to fail`)
+        assert.equal(report.result, 'failed')
+        assert.equal(sandbox.server.requests.length, 0)
+        assert(!JSON.stringify(report).includes(secret))
+    }
+})
+
+test('deployment inspection rejects authentication failures without retrying or exposing response bodies', async (t) => {
+    for (const status of [401, 403]) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, {
+            MOCK_API_SEQUENCE: JSON.stringify([{ status, body: { error: secret } }]),
+        })
+        const report = await readReport(sandbox)
+
+        assert.equal(result.code, 1)
+        assert.match(report.failure, new RegExp(`HTTP ${status}`))
+        assert.equal((await readApiRequests(sandbox)).length, 1)
+        assert(!JSON.stringify(report).includes(secret))
+        assert(!result.stderr.includes(secret))
+    }
+})
+
+test('read-only deployment inspection retries a rate limit within its bound', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, {
+        MOCK_API_SEQUENCE: JSON.stringify([{ status: 429, body: { error: 'rate limited' } }, {}]),
+    })
+    const report = await readReport(sandbox)
+
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
+    assert.equal((await readApiRequests(sandbox)).length, 2)
 })
 
 test('deployment inspection rejects a different project or organization', async (t) => {
@@ -408,6 +570,115 @@ test('deployment inspection rejects a different project or organization', async 
         assert.equal(sandbox.server.requests.length, 0)
         assert(!JSON.stringify(report).includes(secret))
     }
+})
+
+test('deployment inspection rejects an unexpected ID, URL, or commit', async (t) => {
+    for (const [override, message] of [
+        [{ MOCK_API_SEQUENCE: JSON.stringify([{ id: 'dpl_other' }]) }, /deployment ID/],
+        [
+            { MOCK_API_SEQUENCE: JSON.stringify([{ url: 'https://other.example' }]) },
+            /different deployment URL/,
+        ],
+        [{ MOCK_COMMIT_SHA: 'b'.repeat(40) }, /commit does not match/],
+        [
+            { MOCK_API_SEQUENCE: JSON.stringify([{ gitSource: { sha: 'b'.repeat(40) } }]) },
+            /Git commit does not match/,
+        ],
+    ]) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, override)
+        const report = await readReport(sandbox)
+
+        assert.equal(result.code, 1)
+        assert.match(report.failure, message)
+        assert.equal(sandbox.server.requests.length, 0)
+    }
+})
+
+test('Vercel REST API Preview target is represented by null, not the CLI preview string', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const accepted = await execute(sandbox, { MOCK_TARGET: 'null' })
+    const acceptedReport = await readReport(sandbox)
+    assert.equal(accepted.code, 0, accepted.stderr)
+    assert.equal(acceptedReport.actualVercelTarget, null)
+
+    const rejectedSandbox = await createSandbox('app')
+    t.after(() => rejectedSandbox.cleanup())
+    const rejected = await execute(rejectedSandbox, { MOCK_TARGET: 'preview' })
+    const report = await readReport(rejectedSandbox)
+    assert.equal(rejected.code, 1)
+    assert.match(report.failure, /target mismatch/)
+    assert.equal(rejectedSandbox.server.requests.length, 0)
+})
+
+test('deployment domain verification requires confirmed assignment of the intended alias', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, { MOCK_ALIASES: '["other-staging.example"]' })
+    const report = await readReport(sandbox)
+
+    assert.equal(result.code, 1)
+    assert.match(report.failure, /Expected deployment domain/)
+    assert.equal(sandbox.server.requests.length, 0)
+})
+
+test('deployment polling waits for Preview domain assignment before smoke tests', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, {
+        MOCK_API_SEQUENCE: JSON.stringify([{ aliasAssigned: false }, { aliasAssigned: true }]),
+    })
+    const report = await readReport(sandbox)
+
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
+    assert.equal((await readApiRequests(sandbox)).length, 2)
+    assert.equal(report.assignedDomains[0], new URL(sandbox.environment.APP_EXPECTED_URL).hostname)
+})
+
+test('deployment inspection polls pending states until the API reports READY', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, {
+        MOCK_API_SEQUENCE: JSON.stringify([{ readyState: 'BUILDING' }, { readyState: 'READY' }]),
+    })
+    const report = await readReport(sandbox)
+
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
+    assert.equal(report.deploymentStatus, 'READY')
+    assert.equal((await readApiRequests(sandbox)).length, 2)
+})
+
+test('production promotion verifies the production target and then re-reads the promoted deployment', async (t) => {
+    const sandbox = await createSandbox('app', {
+        appBundle: 'https://api.production.example https://auth.production.example',
+    })
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, {
+        DEPLOYMENT_ENVIRONMENT: 'production',
+        APP_EXPECTED_API_URL: 'https://api.production.example',
+        APP_EXPECTED_SUPABASE_URL: 'https://auth.production.example',
+        APP_FORBIDDEN_API_URL: 'https://api.staging.example',
+        APP_FORBIDDEN_SUPABASE_URL: 'https://auth.staging.example',
+    })
+    const report = await readReport(sandbox)
+    const calls = (await readFile(sandbox.cliLog, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
+    assert.equal(report.deploymentStatus, 'READY')
+    assert.equal(calls.filter((args) => args[0] === 'deploy').length, 1)
+    assert.equal(calls.filter((args) => args[0] === 'promote').length, 1)
+    assert.equal((await readApiRequests(sandbox)).length, 2)
 })
 
 test('deployment fails before CLI use when VERCEL_PROJECT_ID conflicts with the selected project', async (t) => {
@@ -490,6 +761,34 @@ test('smoke GETs have explicit bounded timeouts including response bodies', asyn
     try {
         await assert.rejects(
             deploymentHelpers.safeFetch(`http://127.0.0.1:${address.port}`, {}, 1, 10),
+            /after 1 attempts/,
+        )
+    } finally {
+        await new Promise((resolve) => server.close(resolve))
+    }
+})
+
+test('deployment API request timeout covers response body consumption', async () => {
+    const server = http.createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.write('{"readyState":')
+        setTimeout(() => response.end('"READY"}'), 100)
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    try {
+        await assert.rejects(
+            deploymentHelpers.requestDeploymentSnapshot(
+                { orgId: 'team_synthetic', vercelToken: secret },
+                'dpl_synthetic',
+                {
+                    fetchImpl: (_url, options) =>
+                        fetch(`http://127.0.0.1:${address.port}`, options),
+                    attempts: 1,
+                    timeoutMs: 20,
+                },
+            ),
             /after 1 attempts/,
         )
     } finally {
