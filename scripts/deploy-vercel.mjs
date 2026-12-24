@@ -284,19 +284,19 @@ const runAppSmokeTests = async (config, baseUrl) => {
             )
         }
     }
-    if (
-        config.forbiddenApiUrl &&
-        bundle.includes(config.forbiddenApiUrl) &&
-        config.forbiddenApiUrl !== config.expectedApiUrl
-    ) {
+    if (config.forbiddenApiUrl && bundle.includes(config.forbiddenApiUrl)) {
+        config.oppositeEnvironmentChecks.api = { status: 'failed' }
         throw new Error('The compiled application contains the other environment API URL.')
     }
-    if (
-        config.forbiddenSupabaseUrl &&
-        bundle.includes(config.forbiddenSupabaseUrl) &&
-        config.forbiddenSupabaseUrl !== config.expectedSupabaseUrl
-    ) {
+    if (config.forbiddenApiUrl) {
+        config.oppositeEnvironmentChecks.api = { status: 'passed' }
+    }
+    if (config.forbiddenSupabaseUrl && bundle.includes(config.forbiddenSupabaseUrl)) {
+        config.oppositeEnvironmentChecks.supabase = { status: 'failed' }
         throw new Error('The compiled application contains the other environment Auth URL.')
+    }
+    if (config.forbiddenSupabaseUrl) {
+        config.oppositeEnvironmentChecks.supabase = { status: 'passed' }
     }
     results.assetsAndEnvironment = 'passed'
     return results
@@ -376,6 +376,26 @@ const loadConfig = () => {
         expectedSupabaseUrl: process.env.APP_EXPECTED_SUPABASE_URL,
         forbiddenApiUrl: process.env.APP_FORBIDDEN_API_URL,
         forbiddenSupabaseUrl: process.env.APP_FORBIDDEN_SUPABASE_URL,
+        oppositeEnvironmentChecks:
+            project === 'app'
+                ? {
+                      api: process.env.APP_FORBIDDEN_API_URL
+                          ? { status: 'not-run' }
+                          : {
+                                status: 'not-performed',
+                                reason: 'APP_FORBIDDEN_API_URL is not configured.',
+                            },
+                      supabase: process.env.APP_FORBIDDEN_SUPABASE_URL
+                          ? { status: 'not-run' }
+                          : {
+                                status: 'not-performed',
+                                reason: 'APP_FORBIDDEN_SUPABASE_URL is not configured.',
+                            },
+                  }
+                : {
+                      api: { status: 'not-applicable' },
+                      supabase: { status: 'not-applicable' },
+                  },
         orgId: process.env.VERCEL_ORG_ID,
         project,
         projectId: projectSuffix ? process.env[`VERCEL_PROJECT_ID_${projectSuffix}`] : undefined,
@@ -402,15 +422,16 @@ const loadConfig = () => {
     if (!config.expectedUrl) {
         throw new Error(`The ${project} expected public URL is not configured.`)
     }
+    if (project === 'app' && (!config.expectedApiUrl || !config.expectedSupabaseUrl)) {
+        throw new Error('Expected API and Supabase Auth URLs are required for app smoke tests.')
+    }
     if (
         project === 'app' &&
-        (!config.expectedApiUrl ||
-            !config.expectedSupabaseUrl ||
-            !config.forbiddenApiUrl ||
-            !config.forbiddenSupabaseUrl)
+        environment === 'production' &&
+        (!config.forbiddenApiUrl || !config.forbiddenSupabaseUrl)
     ) {
         throw new Error(
-            'Expected and opposite-environment API and Supabase URLs are required for app smoke tests.',
+            'Production application deployments require both opposite-environment API and Supabase URLs.',
         )
     }
     if (
@@ -607,6 +628,7 @@ const run = async () => {
             deploymentStatus: config.deploymentStatus,
             expectedDomain: config.expectedUrl?.hostname ?? null,
             smokeTests: config.smokeTests,
+            oppositeEnvironmentChecks: config.oppositeEnvironmentChecks,
             result: config.failure ? 'failed' : 'passed',
             failure: config.failure,
         }
@@ -630,6 +652,7 @@ const run = async () => {
                     `- Artifact SHA-256: ${report.artifactSha256 ?? 'unavailable'}`,
                     `- Expected domain: ${report.expectedDomain ?? 'unconfigured'}`,
                     `- Smoke tests: ${JSON.stringify(report.smokeTests) || 'not run'}`,
+                    `- Opposite-environment URL checks: ${JSON.stringify(report.oppositeEnvironmentChecks)}`,
                     `- Result: ${report.result}`,
                     report.failure ? `- Failure: ${report.failure}` : '',
                     '',

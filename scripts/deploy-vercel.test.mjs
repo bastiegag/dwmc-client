@@ -15,7 +15,7 @@ const deployScript = path.join(repositoryRoot, 'scripts/deploy-vercel.mjs')
 const commitSha = 'a'.repeat(40)
 const secret = 'synthetic-vercel-token-never-print'
 
-const startServer = async (project, { missingDashboard = false } = {}) => {
+const startServer = async (project, { missingDashboard = false, appBundle } = {}) => {
     const requests = []
     const appHtml =
         '<!doctype html><html><head><link rel="stylesheet" href="/assets/index.css"></head><body><script src="/assets/index.js"></script></body></html>'
@@ -58,7 +58,7 @@ const startServer = async (project, { missingDashboard = false } = {}) => {
             response.writeHead(200, { ...headers, 'content-type': 'text/javascript' })
             response.end(
                 project === 'app'
-                    ? 'https://api.staging.example https://auth.staging.example'
+                    ? (appBundle ?? 'https://api.staging.example https://auth.staging.example')
                     : 'window.storybook = true',
             )
             return
@@ -84,7 +84,7 @@ const startServer = async (project, { missingDashboard = false } = {}) => {
     }
 }
 
-const createSandbox = async (project, { missingDashboard = false } = {}) => {
+const createSandbox = async (project, { missingDashboard = false, appBundle } = {}) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'vercel-deploy-test-'))
     const sourceDirectory = path.join(directory, 'source')
     const cliDirectory = path.join(directory, 'bin')
@@ -127,7 +127,7 @@ process.exit(9)
         { mode: 0o755 },
     )
 
-    const server = await startServer(project, { missingDashboard })
+    const server = await startServer(project, { missingDashboard, appBundle })
     const expectedUrl = server.url
     const environment = {
         VERCEL_CLI_PATH: vercelCli,
@@ -164,11 +164,13 @@ process.exit(9)
     }
 }
 
-const execute = (sandbox, environmentOverrides = {}) =>
+const execute = (sandbox, environmentOverrides = {}, unsetEnvironmentVariables = []) =>
     new Promise(async (resolve, reject) => {
+        const environment = { ...process.env, ...sandbox.environment, ...environmentOverrides }
+        for (const variable of unsetEnvironmentVariables) delete environment[variable]
         const child = spawn(process.execPath, [deployScript], {
             cwd: repositoryRoot,
-            env: { ...process.env, ...sandbox.environment, ...environmentOverrides },
+            env: environment,
             stdio: ['ignore', 'pipe', 'pipe'],
         })
         let stdout = ''
@@ -207,6 +209,10 @@ test('the executable deployment entry point deploys a validated prebuilt app and
         securityHeaders: 'passed',
         assetsAndEnvironment: 'passed',
     })
+    assert.deepEqual(report.oppositeEnvironmentChecks, {
+        api: { status: 'passed' },
+        supabase: { status: 'passed' },
+    })
     assert.equal(calls.filter((args) => args[0] === 'deploy').length, 1)
     assert(calls[0].includes('--prebuilt'))
     assert(calls[0].includes('--environment=preview'))
@@ -215,6 +221,89 @@ test('the executable deployment entry point deploys a validated prebuilt app and
     assert(!JSON.stringify(report).includes(secret))
     assert(!result.stdout.includes(secret))
     assert(sandbox.server.requests.every((request) => request.bypass === 'synthetic-app-bypass'))
+})
+
+test('staging succeeds without unprovisioned opposite-environment URLs and reports skipped checks', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, {}, [
+        'APP_FORBIDDEN_API_URL',
+        'APP_FORBIDDEN_SUPABASE_URL',
+    ])
+    const report = await readReport(sandbox)
+    const summary = await readFile(sandbox.environment.GITHUB_STEP_SUMMARY, 'utf8')
+
+    assert.equal(result.code, 0, `${result.stderr}\n${report.failure}`)
+    assert.deepEqual(report.oppositeEnvironmentChecks, {
+        api: {
+            status: 'not-performed',
+            reason: 'APP_FORBIDDEN_API_URL is not configured.',
+        },
+        supabase: {
+            status: 'not-performed',
+            reason: 'APP_FORBIDDEN_SUPABASE_URL is not configured.',
+        },
+    })
+    assert.match(summary, /Opposite-environment URL checks:.*not-performed/)
+})
+
+test('configured forbidden URLs are rejected even when the other opposite-environment URL is absent', async (t) => {
+    for (const [variable, unsetVariable, key] of [
+        ['APP_FORBIDDEN_API_URL', 'APP_FORBIDDEN_SUPABASE_URL', 'api'],
+        ['APP_FORBIDDEN_SUPABASE_URL', 'APP_FORBIDDEN_API_URL', 'supabase'],
+    ]) {
+        const forbiddenUrl =
+            variable === 'APP_FORBIDDEN_API_URL'
+                ? 'https://api.production.example'
+                : 'https://auth.production.example'
+        const sandbox = await createSandbox('app', {
+            appBundle: `https://api.staging.example https://auth.staging.example ${forbiddenUrl}`,
+        })
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, {}, [unsetVariable])
+        const report = await readReport(sandbox)
+
+        assert.equal(result.code, 1)
+        assert.equal(report.oppositeEnvironmentChecks[key].status, 'failed')
+        assert.match(report.failure, /compiled application contains the other environment/)
+    }
+})
+
+test('production app deployments still require both opposite-environment URLs', async (t) => {
+    for (const variable of ['APP_FORBIDDEN_API_URL', 'APP_FORBIDDEN_SUPABASE_URL']) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, {
+            DEPLOYMENT_ENVIRONMENT: 'production',
+            [variable]: '',
+        })
+
+        assert.equal(result.code, 1)
+        assert.match(
+            result.stderr,
+            /Production application deployments require both opposite-environment API and Supabase URLs/,
+        )
+        await assert.rejects(readFile(sandbox.cliLog), { code: 'ENOENT' })
+    }
+})
+
+test('staging app deployments still require expected API and Supabase URLs', async (t) => {
+    for (const variable of ['APP_EXPECTED_API_URL', 'APP_EXPECTED_SUPABASE_URL']) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, { [variable]: '' })
+
+        assert.equal(result.code, 1)
+        assert.match(
+            result.stderr,
+            /Expected API and Supabase Auth URLs are required for app smoke tests/,
+        )
+        await assert.rejects(readFile(sandbox.cliLog), { code: 'ENOENT' })
+    }
 })
 
 test('a failed deployment-create request is never retried and is reported as ambiguous', async (t) => {
