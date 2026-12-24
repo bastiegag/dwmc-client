@@ -1,0 +1,671 @@
+import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const cliTimeoutMs = 5 * 60_000
+const smokeTimeoutMs = 15_000
+const transientStatuses = new Set([408, 425, 429, 500, 502, 503, 504])
+
+const sha256Directory = async (directory) => {
+    const hash = createHash('sha256')
+    const visit = async (current, relative = '') => {
+        const entries = (await readdir(current, { withFileTypes: true })).sort((a, b) =>
+            a.name.localeCompare(b.name),
+        )
+
+        for (const entry of entries) {
+            const relativePath = path.posix.join(relative, entry.name)
+            const fullPath = path.join(current, entry.name)
+            if (entry.isDirectory()) {
+                await visit(fullPath, relativePath)
+            } else if (entry.isFile()) {
+                hash.update(relativePath)
+                hash.update('\0')
+                hash.update(await readFile(fullPath))
+                hash.update('\0')
+            }
+        }
+    }
+
+    await visit(directory)
+    return hash.digest('hex')
+}
+
+const findJson = (text) => {
+    const start = text.indexOf('{')
+    if (start < 0) return undefined
+    try {
+        return JSON.parse(text.slice(start))
+    } catch {
+        return undefined
+    }
+}
+
+const runVercel = (config, args, { operation, retries = 0, timeoutMs = cliTimeoutMs } = {}) =>
+    new Promise((resolve, reject) => {
+        const child = spawn(
+            config.vercelBinary ?? process.env.VERCEL_CLI_PATH ?? 'vercel',
+            [...args, '--no-color', '--no-retry'],
+            {
+                cwd: config.sourceDirectory,
+                env: {
+                    ...process.env,
+                    NO_COLOR: '1',
+                    VERCEL_ORG_ID: config.orgId,
+                    VERCEL_PROJECT_ID: config.projectId,
+                },
+                stdio: ['ignore', 'pipe', 'pipe'],
+                detached: process.platform !== 'win32',
+            },
+        )
+        let stdout = ''
+        let stderr = ''
+        let timedOut = false
+        let settled = false
+        let forceKill
+        const killProcessTree = (signal) => {
+            try {
+                if (process.platform === 'win32') child.kill(signal)
+                else process.kill(-child.pid, signal)
+            } catch (error) {
+                if (error.code !== 'ESRCH') child.kill(signal)
+            }
+        }
+        const timeout = setTimeout(() => {
+            timedOut = true
+            killProcessTree('SIGTERM')
+            forceKill = setTimeout(() => killProcessTree('SIGKILL'), 2_000)
+            forceKill.unref()
+        }, timeoutMs)
+
+        const collect = (current, chunk) => {
+            if (current.length < 1_000_000) return current + chunk.toString()
+            return current
+        }
+        child.stdout.on('data', (chunk) => {
+            stdout = collect(stdout, chunk)
+        })
+        child.stderr.on('data', (chunk) => {
+            stderr = collect(stderr, chunk)
+        })
+        child.on('error', (error) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timeout)
+            reject(new Error(`Vercel ${operation} could not start: ${error.message}`))
+        })
+        child.on('close', async (code) => {
+            if (settled) return
+            clearTimeout(timeout)
+            clearTimeout(forceKill)
+            if (timedOut) {
+                settled = true
+                reject(
+                    Object.assign(
+                        new Error(`Vercel ${operation} timed out after ${timeoutMs} ms.`),
+                        {
+                            operation,
+                            stdout,
+                        },
+                    ),
+                )
+                return
+            }
+            const observed = findJson(stdout)
+            const terminalFailure = ['ERROR', 'CANCELED', 'CANCELLED', 'FAILED'].includes(
+                observed?.readyState ?? observed?.status,
+            )
+            if (code !== 0 && retries > 0 && !terminalFailure) {
+                await new Promise((done) => setTimeout(done, 300))
+                try {
+                    const result = await runVercel(config, args, {
+                        operation,
+                        retries: retries - 1,
+                        timeoutMs,
+                    })
+                    settled = true
+                    resolve(result)
+                } catch (error) {
+                    settled = true
+                    reject(error)
+                }
+                return
+            }
+            settled = true
+            if (code !== 0) {
+                reject(
+                    Object.assign(new Error(`Vercel ${operation} failed (exit ${code}).`), {
+                        operation,
+                        stdout,
+                        stderr,
+                    }),
+                )
+                return
+            }
+            resolve({ stdout, stderr })
+        })
+    })
+
+const safeFetch = async (url, options, attempts = 3, timeoutMs = smokeTimeoutMs) => {
+    let lastError
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+        try {
+            const response = await fetch(url, {
+                ...options,
+                signal: AbortSignal.timeout(timeoutMs),
+            })
+            if (transientStatuses.has(response.status) && attempt < attempts) {
+                await response.body?.cancel()
+                await new Promise((done) => setTimeout(done, 100 * attempt))
+                continue
+            }
+            return response
+        } catch (error) {
+            lastError = error
+            if (attempt === attempts) break
+            await new Promise((done) => setTimeout(done, 100 * attempt))
+        }
+    }
+    throw new Error(
+        `Smoke request failed after ${attempts} attempts: ${lastError?.name ?? 'network error'}`,
+    )
+}
+
+const validateUrl = (raw, label) => {
+    let url
+    try {
+        url = new URL(raw)
+    } catch {
+        throw new Error(`${label} must be an absolute URL.`)
+    }
+    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '::1'].includes(url.hostname)) {
+        throw new Error(`${label} must use HTTPS.`)
+    }
+    if (url.username || url.password || url.search || url.hash) {
+        throw new Error(`${label} must not include credentials, query parameters, or a fragment.`)
+    }
+    return url
+}
+
+const requireStatus = (response, label) => {
+    if (response.status !== 200) {
+        throw new Error(`${label} returned HTTP ${response.status}; expected HTTP 200.`)
+    }
+}
+
+const requireContentType = (response, expected, label) => {
+    if (!expected.test(response.headers.get('content-type') ?? '')) {
+        throw new Error(`${label} returned an unexpected content type.`)
+    }
+}
+
+const assertSameOrigin = (response, expectedOrigin, label) => {
+    if (new URL(response.url).origin !== expectedOrigin) {
+        throw new Error(`${label} redirected away from the configured deployment origin.`)
+    }
+}
+
+const responseHeaders = (response) =>
+    Object.fromEntries(
+        [...response.headers.entries()].map(([key, value]) => [key.toLowerCase(), value]),
+    )
+
+const runAppSmokeTests = async (config, baseUrl) => {
+    const results = {}
+    const rootUrl = new URL('/', baseUrl)
+    const headers = config.bypassSecret ? { 'x-vercel-protection-bypass': config.bypassSecret } : {}
+    const root = await safeFetch(rootUrl, { headers })
+    requireStatus(root, 'Application entry point')
+    requireContentType(root, /text\/html/i, 'Application entry point')
+    assertSameOrigin(root, baseUrl.origin, 'Application entry point')
+    const html = await root.text()
+    if (!/<html[\s>]/i.test(html)) throw new Error('Application entry point did not return HTML.')
+    results.entry = 'passed'
+
+    for (const route of ['/login', '/dashboard']) {
+        const response = await safeFetch(new URL(route, baseUrl), { headers })
+        requireStatus(response, `Application route ${route}`)
+        requireContentType(response, /text\/html/i, `Application route ${route}`)
+        assertSameOrigin(response, baseUrl.origin, `Application route ${route}`)
+        if (!(await response.text()).includes('<html')) {
+            throw new Error(`Application route ${route} did not return the SPA document.`)
+        }
+        results[`route:${route}`] = 'passed'
+    }
+
+    const requiredHeaders = {
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'strict-origin-when-cross-origin',
+        'permissions-policy': 'camera=(), geolocation=(), microphone=()',
+        'strict-transport-security': 'max-age=31536000',
+    }
+    const headersSeen = responseHeaders(root)
+    for (const [name, expected] of Object.entries(requiredHeaders)) {
+        if (!headersSeen[name]?.toLowerCase().includes(expected.toLowerCase())) {
+            throw new Error(`Application security header ${name} is missing or incorrect.`)
+        }
+    }
+    results.securityHeaders = 'passed'
+
+    const appOrigins = {
+        api: config.expectedApiUrl,
+        auth: config.expectedSupabaseUrl,
+    }
+    const scriptSources = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(
+        (match) => match[1],
+    )
+    const stylesheetSources = [
+        ...html.matchAll(/<link\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']([^"']+)["']/gi),
+    ].map((match) => match[1])
+    if (!scriptSources.length || !stylesheetSources.length) {
+        throw new Error('Application entry point is missing script or stylesheet assets.')
+    }
+    const assetUrls = [...scriptSources, ...stylesheetSources].map((src) => new URL(src, rootUrl))
+    const assetBodies = []
+    for (const assetUrl of assetUrls) {
+        const response = await safeFetch(assetUrl, { headers })
+        requireStatus(response, `Application asset ${assetUrl.pathname}`)
+        requireContentType(
+            response,
+            assetUrl.pathname.endsWith('.css') ? /text\/css/i : /javascript|ecmascript/i,
+            `Application asset ${assetUrl.pathname}`,
+        )
+        assertSameOrigin(response, baseUrl.origin, 'Application asset')
+        assetBodies.push(await response.text())
+    }
+    const bundle = assetBodies.join('\n')
+    for (const [name, value] of Object.entries(appOrigins)) {
+        if (!value || !bundle.includes(value)) {
+            throw new Error(
+                `The compiled application does not contain the expected ${name} configuration.`,
+            )
+        }
+    }
+    if (
+        config.forbiddenApiUrl &&
+        bundle.includes(config.forbiddenApiUrl) &&
+        config.forbiddenApiUrl !== config.expectedApiUrl
+    ) {
+        throw new Error('The compiled application contains the other environment API URL.')
+    }
+    if (
+        config.forbiddenSupabaseUrl &&
+        bundle.includes(config.forbiddenSupabaseUrl) &&
+        config.forbiddenSupabaseUrl !== config.expectedSupabaseUrl
+    ) {
+        throw new Error('The compiled application contains the other environment Auth URL.')
+    }
+    results.assetsAndEnvironment = 'passed'
+    return results
+}
+
+const runStorybookSmokeTests = async (config, baseUrl) => {
+    const results = {}
+    const headers = config.bypassSecret ? { 'x-vercel-protection-bypass': config.bypassSecret } : {}
+    const root = await safeFetch(new URL('/', baseUrl), { headers })
+    requireStatus(root, 'Storybook entry point')
+    assertSameOrigin(root, baseUrl.origin, 'Storybook entry point')
+    const html = await root.text()
+    if (!/<html[\s>]/i.test(html)) throw new Error('Storybook entry point did not return HTML.')
+    const headersSeen = responseHeaders(root)
+    const csp = headersSeen['content-security-policy'] ?? ''
+    for (const directive of ["default-src 'self'", "frame-ancestors 'self'", "script-src 'self'"]) {
+        if (!csp.includes(directive)) {
+            throw new Error(`Storybook Content-Security-Policy is missing ${directive}.`)
+        }
+    }
+    for (const [name, expected] of Object.entries({
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'SAMEORIGIN',
+        'referrer-policy': 'strict-origin-when-cross-origin',
+        'permissions-policy': 'camera=(), geolocation=(), microphone=()',
+    })) {
+        if (!headersSeen[name]?.toLowerCase().includes(expected.toLowerCase())) {
+            throw new Error(`Storybook security header ${name} is missing or incorrect.`)
+        }
+    }
+    results.entryAndSecurityHeaders = 'passed'
+
+    const indexResponse = await safeFetch(new URL('/index.json', baseUrl), { headers })
+    requireStatus(indexResponse, 'Storybook story index')
+    const storyIndex = await indexResponse.json()
+    const story = Object.entries(storyIndex.entries ?? {}).find(
+        ([, entry]) => entry.type === 'story',
+    )
+    if (!story) throw new Error('Storybook story index contains no representative story.')
+    const storyUrl = new URL('/iframe.html', baseUrl)
+    storyUrl.searchParams.set('id', story[0])
+    storyUrl.searchParams.set('viewMode', 'story')
+    const storyResponse = await safeFetch(storyUrl, { headers })
+    requireStatus(storyResponse, 'Representative Storybook iframe')
+    assertSameOrigin(storyResponse, baseUrl.origin, 'Representative Storybook iframe')
+    const iframe = await storyResponse.text()
+    const scriptSource = iframe.match(/<script\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1]
+    if (!scriptSource) throw new Error('Representative Storybook iframe has no script asset.')
+    const assetUrl = new URL(scriptSource, storyUrl)
+    const assetResponse = await safeFetch(assetUrl, { headers })
+    requireStatus(assetResponse, 'Storybook preview script')
+    if (!/javascript|ecmascript/i.test(assetResponse.headers.get('content-type') ?? '')) {
+        throw new Error('Storybook preview asset did not return JavaScript.')
+    }
+    await assetResponse.arrayBuffer()
+    results.representativeStoryAndAsset = 'passed'
+    return results
+}
+
+const loadConfig = () => {
+    const environment = process.env.DEPLOYMENT_ENVIRONMENT
+    const project = process.env.DEPLOYMENT_PROJECT
+    const projectSuffix =
+        project === 'app' ? 'APP' : project === 'storybook' ? 'STORYBOOK' : undefined
+    const expectedUrl = projectSuffix ? process.env[`${projectSuffix}_EXPECTED_URL`] : undefined
+    const sourceDirectory = path.resolve(process.env.DEPLOYMENT_SOURCE_DIR ?? 'source')
+    const outputDirectory = path.join(sourceDirectory, '.vercel/output')
+    const config = {
+        artifactHash: undefined,
+        bypassSecret: projectSuffix
+            ? process.env[`VERCEL_PROTECTION_BYPASS_${projectSuffix}`]
+            : undefined,
+        deploymentId: undefined,
+        deploymentStatus: 'not-started',
+        environment,
+        expectedApiUrl: process.env.APP_EXPECTED_API_URL,
+        expectedSupabaseUrl: process.env.APP_EXPECTED_SUPABASE_URL,
+        forbiddenApiUrl: process.env.APP_FORBIDDEN_API_URL,
+        forbiddenSupabaseUrl: process.env.APP_FORBIDDEN_SUPABASE_URL,
+        orgId: process.env.VERCEL_ORG_ID,
+        project,
+        projectId: projectSuffix ? process.env[`VERCEL_PROJECT_ID_${projectSuffix}`] : undefined,
+        requestedCommit: process.env.DEPLOYMENT_COMMIT_SHA,
+        sourceDirectory,
+        target: environment === 'production' ? 'production' : 'preview',
+        expectedUrl: expectedUrl ? validateUrl(expectedUrl, 'Expected deployment URL') : undefined,
+        smokeTests: {},
+        actualCommit: undefined,
+        failure: undefined,
+    }
+
+    if (!['staging', 'production'].includes(environment)) {
+        throw new Error('DEPLOYMENT_ENVIRONMENT must be staging or production.')
+    }
+    if (!projectSuffix || !config.projectId || !config.orgId || !process.env.VERCEL_TOKEN) {
+        throw new Error(
+            'Vercel project ID, organization ID, and deployment credentials are required.',
+        )
+    }
+    if (!/^[a-f0-9]{40}$/i.test(config.requestedCommit ?? '')) {
+        throw new Error('DEPLOYMENT_COMMIT_SHA must be a full commit SHA.')
+    }
+    if (!config.expectedUrl) {
+        throw new Error(`The ${project} expected public URL is not configured.`)
+    }
+    if (
+        project === 'app' &&
+        (!config.expectedApiUrl ||
+            !config.expectedSupabaseUrl ||
+            !config.forbiddenApiUrl ||
+            !config.forbiddenSupabaseUrl)
+    ) {
+        throw new Error(
+            'Expected and opposite-environment API and Supabase URLs are required for app smoke tests.',
+        )
+    }
+    if (
+        project === 'app' &&
+        new URL(process.env.APP_EXPECTED_VITE_APP_URL).origin !== config.expectedUrl.origin
+    ) {
+        throw new Error('VITE_APP_URL must match the intended application deployment origin.')
+    }
+
+    config.vercelBinary = path.resolve(
+        process.env.VERCEL_CLI_PATH || path.join(sourceDirectory, 'node_modules/.bin/vercel'),
+    )
+    config.outputDirectory = outputDirectory
+    return config
+}
+
+const parseDeployment = (result) => {
+    const deployment = findJson(result.stdout)
+    const url = deployment?.url
+    if (!url || !deployment.id) {
+        throw new Error('Vercel did not return a deployment ID and URL.')
+    }
+    return {
+        id: deployment.id,
+        url: validateUrl(url.includes('://') ? url : `https://${url}`, 'Deployment URL'),
+    }
+}
+
+const getAliases = (deployment) => {
+    const aliases = deployment.aliases ?? deployment.alias ?? []
+    return (Array.isArray(aliases) ? aliases : [aliases])
+        .filter((alias) => typeof alias === 'string')
+        .map((alias) => {
+            try {
+                return new URL(alias.includes('://') ? alias : `https://${alias}`).hostname
+            } catch {
+                return alias
+            }
+        })
+}
+
+const verifyInspection = (inspection, config, deploymentUrl) => {
+    if (inspection.readyState !== 'READY') {
+        config.deploymentStatus = inspection.readyState ?? inspection.status ?? 'unknown'
+        throw new Error(`Deployment did not reach READY (observed ${config.deploymentStatus}).`)
+    }
+    config.deploymentStatus = inspection.readyState
+    config.actualCommit = inspection.meta?.githubCommitSha ?? inspection.meta?.githubCommitSHA
+    if (config.actualCommit !== config.requestedCommit) {
+        throw new Error('Vercel deployment commit does not match the requested revision.')
+    }
+    if (inspection.target !== config.target) {
+        throw new Error(`Deployment target mismatch: expected ${config.target}.`)
+    }
+    if (
+        deploymentUrl.hostname.endsWith('.vercel.app') &&
+        !inspection.url?.includes(deploymentUrl.hostname) &&
+        inspection.url !== deploymentUrl.hostname
+    ) {
+        throw new Error('Vercel inspection returned a different deployment URL.')
+    }
+}
+
+const run = async () => {
+    let config
+    let cliError
+    let reportPath
+    try {
+        config = loadConfig()
+        reportPath = path.resolve(
+            process.env.DEPLOYMENT_RESULT_PATH ??
+                `deployment-result-${config.environment}-${config.project}.json`,
+        )
+        const outputStats = await stat(config.outputDirectory)
+        if (!outputStats.isDirectory()) throw new Error('Vercel prebuilt output is missing.')
+        config.artifactHash = await sha256Directory(config.outputDirectory)
+
+        const createArgs = [
+            'deploy',
+            '--prebuilt',
+            '--yes',
+            '--json',
+            '--project',
+            config.projectId,
+            '--scope',
+            config.orgId,
+            '--meta',
+            'githubDeployment=1',
+            '--meta',
+            `githubCommitRef=${config.environment === 'production' ? 'main' : 'staging'}`,
+            '--meta',
+            `githubCommitSha=${config.requestedCommit}`,
+        ]
+        if (config.target === 'preview') createArgs.push('--environment=preview')
+        else createArgs.push('--prod', '--skip-domain')
+
+        config.deploymentStatus = 'creation-requested'
+        let creation
+        try {
+            creation = await runVercel(config, createArgs, {
+                operation: 'deployment creation',
+                retries: 0,
+            })
+        } catch (error) {
+            cliError = error
+            config.deploymentStatus = 'creation-outcome-unknown'
+            throw new Error(
+                'Deployment creation outcome is unknown; inspect Vercel for the requested commit before retrying.',
+            )
+        }
+
+        const deployment = parseDeployment(creation)
+        config.deploymentId = deployment.id
+        const inspectArgs = ['inspect', '--json', '--wait', '--timeout=4m', deployment.url.href]
+        let inspectionResult
+        try {
+            inspectionResult = await runVercel(config, inspectArgs, {
+                operation: 'deployment inspection',
+                retries: 2,
+            })
+        } catch (error) {
+            cliError = error
+            const observed = findJson(error.stdout ?? '')
+            if (observed) {
+                config.deploymentStatus = observed.readyState ?? observed.status ?? 'unknown'
+                config.actualCommit =
+                    observed.meta?.githubCommitSha ?? observed.meta?.githubCommitSHA
+            }
+            throw new Error(
+                'Vercel deployment inspection failed; review its state in the Vercel dashboard.',
+            )
+        }
+        const inspection = findJson(inspectionResult.stdout)
+        if (!inspection) throw new Error('Vercel inspection returned invalid JSON.')
+
+        if (config.target === 'production') {
+            verifyInspection(inspection, config, deployment.url)
+            config.smokeTests = await runAppOrStorybookSmoke(config, deployment.url)
+            try {
+                await runVercel(
+                    config,
+                    ['promote', deployment.url.href, '--yes', '--json', '--timeout=4m'],
+                    { operation: 'production promotion', retries: 0 },
+                )
+            } catch (error) {
+                cliError = error
+                throw new Error(
+                    'Production promotion outcome is unknown; verify domain assignment in Vercel before retrying.',
+                )
+            }
+        }
+
+        const finalInspection =
+            config.target === 'production'
+                ? findJson(
+                      (
+                          await runVercel(config, inspectArgs, {
+                              operation: 'post-promotion inspection',
+                              retries: 2,
+                          })
+                      ).stdout,
+                  )
+                : inspection
+        if (!finalInspection)
+            throw new Error('Vercel post-deployment inspection returned invalid JSON.')
+        verifyInspection(finalInspection, config, deployment.url)
+        const expectedDomain = config.expectedUrl.hostname
+        if (!getAliases(finalInspection).includes(expectedDomain)) {
+            throw new Error(`Expected deployment domain ${expectedDomain} is not assigned.`)
+        }
+        config.smokeTests = await runAppOrStorybookSmoke(config, config.expectedUrl)
+        config.deploymentStatus = 'READY'
+    } catch (error) {
+        if (!config) {
+            console.error(error.message)
+            process.exitCode = 1
+            return
+        }
+        config.failure = cliError ? `${error.message} (${cliError.message})` : error.message
+        if (error.operation === 'deployment creation') {
+            config.deploymentStatus = 'creation-outcome-unknown'
+        }
+        cliError ??= error
+    }
+
+    if (config) {
+        const report = {
+            targetEnvironment: config.environment,
+            project: config.project,
+            requestedCommitSha: config.requestedCommit,
+            actualDeployedCommitSha: config.actualCommit ?? null,
+            artifactSha256: config.artifactHash ?? null,
+            vercelDeploymentId: config.deploymentId ?? null,
+            deploymentStatus: config.deploymentStatus,
+            expectedDomain: config.expectedUrl?.hostname ?? null,
+            smokeTests: config.smokeTests,
+            result: config.failure ? 'failed' : 'passed',
+            failure: config.failure,
+        }
+        reportPath ??= path.resolve(
+            process.env.DEPLOYMENT_RESULT_PATH ??
+                `deployment-result-${config.environment}-${config.project}.json`,
+        )
+        await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`)
+        const summaryPath = process.env.GITHUB_STEP_SUMMARY
+        if (summaryPath) {
+            await appendFile(
+                summaryPath,
+                [
+                    `## Vercel ${config.project} deployment`,
+                    '',
+                    `- Target environment: ${report.targetEnvironment}`,
+                    `- Requested commit SHA: ${report.requestedCommitSha}`,
+                    `- Actual deployed commit SHA: ${report.actualDeployedCommitSha ?? 'unavailable'}`,
+                    `- Vercel deployment ID: ${report.vercelDeploymentId ?? 'unknown'}`,
+                    `- Deployment status: ${report.deploymentStatus}`,
+                    `- Artifact SHA-256: ${report.artifactSha256 ?? 'unavailable'}`,
+                    `- Expected domain: ${report.expectedDomain ?? 'unconfigured'}`,
+                    `- Smoke tests: ${JSON.stringify(report.smokeTests) || 'not run'}`,
+                    `- Result: ${report.result}`,
+                    report.failure ? `- Failure: ${report.failure}` : '',
+                    '',
+                ]
+                    .filter(Boolean)
+                    .join('\n') + '\n',
+            )
+        }
+        if (config.failure) {
+            console.error(config.failure)
+            if (cliError?.operation === 'deployment creation') {
+                console.error(
+                    'Do not rerun until the Vercel project has been reconciled for this commit.',
+                )
+            }
+            process.exitCode = 1
+        }
+    }
+}
+
+const runAppOrStorybookSmoke = (config, url) =>
+    config.project === 'app' ? runAppSmokeTests(config, url) : runStorybookSmokeTests(config, url)
+
+export const deploymentHelpers = {
+    getAliases,
+    runAppSmokeTests,
+    runStorybookSmokeTests,
+    runVercel,
+    safeFetch,
+    sha256Directory,
+    validateUrl,
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+    run().catch((error) => {
+        console.error(error.message)
+        process.exitCode = 1
+    })
+}

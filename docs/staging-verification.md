@@ -64,6 +64,15 @@ protection, recovery routes, disabled signup, static assets, and SPA fallback
 using mocked Auth/API responses. These tests do not prove a Vercel, Supabase,
 or backend deployment.
 
+The opt-in Vercel deployment workflow additionally verifies that the app's
+pulled HTTPS app/API/Auth values match the selected GitHub Environment,
+rejects unknown browser-visible `VITE_*` values and a Supabase service-role
+JWT, and checks deployed asset origins against expected and opposite-
+environment URLs. Its protected route/asset checks are HTTP smoke tests only;
+they do not exercise an authenticated browser session or live Supabase
+signup/recovery behavior. Run `npm run test:vercel-deploy` for deterministic
+mocked coverage; this does not complete the manual staging checks below.
+
 ## Deployment checks still required
 
 The following checks require authorized access to the actual staging and

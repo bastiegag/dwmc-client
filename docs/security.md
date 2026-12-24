@@ -91,14 +91,16 @@ any future raw HTML, URL, or DOM sink explicitly.
 ## Deployment requirements not verified
 
 No production host, served response, or production API origin was available
-for review. HTTPS, trusted API routing, application CSP, HSTS, anti-framing,
-MIME-sniffing, Referrer-Policy, Permissions-Policy, source-map publication,
-and Storybook's deployed policy remain deployment checks—not confirmed
-vulnerabilities or verified controls. Storybook's Vercel Build Output API
-configuration now defines response headers in its build output; this does not
-prove that the separate Vercel project consumes that output or that deployed
-responses include those headers. An absent CSP meta tag does not prove that
-the hosting response lacks a CSP header.
+for review. The Vercel deployment workflow now has source and mocked
+regression coverage, but no Vercel project, domain, Environment, or deployed
+response was inspected. HTTPS, trusted API routing, application CSP, HSTS,
+anti-framing, MIME-sniffing, Referrer-Policy, Permissions-Policy, source-map
+publication, and Storybook's deployed policy remain live checks—not verified
+controls. `vercel.json` configures application HSTS, anti-framing,
+MIME-sniffing, Referrer-Policy, and Permissions-Policy; Storybook's Vercel
+Build Output API configures its own CSP and headers. Neither configuration
+proves the projects consume the output or serve those headers. An absent CSP
+meta tag does not prove that the hosting response lacks a CSP header.
 
 The Storybook CSP sources, justified exceptions, and Vercel project settings
 are documented in [Storybook](storybook.md#storybook-deployment-security) and
@@ -113,6 +115,26 @@ recreated from
 The repeatable staging verification record, including automated evidence and
 outstanding deployment/dashboard checks, is documented in
 [Staging Verification](staging-verification.md).
+
+The Vercel deployment workflow keeps project-scoped deployment credentials
+and optional project-specific Protection Bypass for Automation secrets in
+separate GitHub Environments. Build scripts receive no Vercel deployment
+token. Only reviewed HTTPS API/Auth URLs are allowed in app `VITE_*`
+configuration; the workflow compares pulled values and compiled assets to
+expected and opposite-environment URLs. The smoke checks do not test a
+real-user session or Supabase account. Do not report staging authentication,
+signup restrictions, recovery redirects, browser storage, or cross-user data
+isolation as deployed/verified until the synthetic-account checks in
+[Staging Verification](staging-verification.md) are completed by an
+authorized operator.
+
+The Vercel CLI is pinned in an isolated, committed tooling lockfile and audited
+with `npm audit --prefix tools/vercel` in CI and again in deployment jobs before
+any Vercel token is exposed. The npm overrides and the exact `tar` advisory
+they address are recorded in
+[Deployment](deployment.md#vercel-cli-dependency-audit-and-overrides). A failed
+tool audit prevents deployment; do not bypass it or replace the lockfile install
+with transient `npx` resolution.
 
 ## Audit limitations
 

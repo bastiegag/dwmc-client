@@ -4,11 +4,13 @@
 the stable production branch. Their intended deployment roles and current
 infrastructure status are documented in [Deployment](deployment.md).
 
-The host, production API origin, and beta release process are not configured.
-This guide covers the existing code quality workflow only; it is not evidence
-that a production deployment has been completed. See
-[Deployment](deployment.md) for the provider-neutral release verification
-requirements and [Security](security.md) for the audit limitations.
+No Vercel credentials, project/environment settings, production API origin, or
+beta release process are verified. The repository includes an opt-in
+GitHub Actions workflow that builds and deploys prebuilt Vercel artifacts; its
+automatic staging activation flag remains off until the documented cutover.
+This is not evidence that a staging or production deployment has completed.
+See [Deployment](deployment.md) for configuration and release safeguards and
+[Security](security.md) for the audit limitations.
 
 ## Local Workflow
 
@@ -30,17 +32,23 @@ again on pushes to both branches. CodeQL analyzes both branches on pull
 requests and pushes, and continues its scheduled scan. Dependency Review runs
 on pull requests to either branch.
 
-CI is validation only. Merging to `main` does not publish or deploy the
-application; use the release and deployment status guidance in
-[Deployment](deployment.md).
+The CI workflows remain validation-only and their required status-check names
+are unchanged. A separate workflow_run deployment workflow can deploy staging
+after successful push CI when its activation flag is enabled. Production is a
+protected manual deployment from a validated current `main` revision. Neither
+path is configured or live-verified; follow [Deployment](deployment.md)
+before any release.
 
 ## Quality Gate
 
 GitHub Actions runs formatting, linting, dependency checks, typechecking, unit
 tests, a production build followed by production-preview smoke tests, and the
 Storybook build on pull requests and pushes to `staging` and `main`. A separate
-E2E workflow starts the local Vite server on both branches. CI does not deploy,
-run remote migrations, or require hosted database credentials.
+E2E workflow starts the local Vite server on both branches. Those CI workflows
+do not deploy, run remote migrations, or require hosted database credentials.
+The distinct Vercel workflow verifies the current commit tip and all required
+push checks before it deploys prebuilt application and Storybook output; see
+[Deployment](deployment.md).
 
 ## Environment
 

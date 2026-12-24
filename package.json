@@ -31,12 +31,13 @@
         "test:e2e": "playwright test",
         "test:e2e:signup-disabled": "playwright test --config playwright.signup-disabled.config.ts",
         "test:e2e:production": "playwright test --config playwright.production.config.ts",
+        "test:vercel-deploy": "node --test scripts/deploy-vercel.test.mjs scripts/verify-vercel-revision.test.mjs scripts/verify-vercel-env.test.mjs",
         "test:e2e:ui": "playwright test --ui",
         "storybook": "storybook dev -p 6006",
         "build-storybook": "storybook build",
         "build-storybook:vercel": "npm run build-storybook && node scripts/prepare-storybook-vercel.mjs",
         "prepare": "husky",
-        "validate": "npm run format:check && npm run lint && npm run check:dependencies && npm run typecheck && npm run test && npm run build && npm run build-storybook"
+        "validate": "npm run format:check && npm run lint && npm run check:dependencies && npm run typecheck && npm run test && npm run test:vercel-deploy && npm run build && npm run build-storybook"
     },
     "dependencies": {
         "@base-ui/react": "^1.9.0",

@@ -29,10 +29,12 @@
   same fix back into `staging`; run the applicable CI checks there and resolve
   any divergence before the next release.
 
-CI validates pull requests and pushes on both permanent branches but does not
-deploy. See [Development and Releases](RELEASING.md) for the quality gate and
-[Deployment](deployment.md) for the current hosting status, release validation,
-and rollback guidance.
+CI validates pull requests and pushes on both permanent branches. A separate,
+disabled-by-default workflow can deploy validated Vercel staging builds and
+supports protected manual production releases; it does not run for pull
+requests. See [Development and Releases](RELEASING.md) for the quality gate and
+[Deployment](deployment.md) for the current hosting status, release
+validation, safe cutover, and rollback guidance.
 
 ### HTTP development and physical mobile testing
 
