@@ -113,33 +113,41 @@ not created by this repository change.
 Set the following in **each** Environment; staging and production values must
 be independent:
 
-| Name                                 | Type                               | Purpose                                                                                  |
-| ------------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------- |
-| `VERCEL_TOKEN_APP`                   | Secret                             | Project-scoped token for the application Vercel project.                                 |
-| `VERCEL_TOKEN_STORYBOOK`             | Secret                             | Separate project-scoped token for the Storybook project.                                 |
-| `VERCEL_PROTECTION_BYPASS_APP`       | Secret, when protection is enabled | App-only Protection Bypass for Automation value for smoke requests.                      |
-| `VERCEL_PROTECTION_BYPASS_STORYBOOK` | Secret, when protection is enabled | Storybook-only Protection Bypass for Automation value.                                   |
-| `VERCEL_ORG_ID`                      | Variable                           | Vercel account/team ID owning both projects.                                             |
-| `VERCEL_PROJECT_ID_APP`              | Variable                           | Application project ID.                                                                  |
-| `VERCEL_PROJECT_ID_STORYBOOK`        | Variable                           | Separate Storybook project ID.                                                           |
-| `APP_EXPECTED_URL`                   | Variable                           | Intended HTTPS app deployment/domain URL for this Environment.                           |
-| `APP_EXPECTED_VITE_APP_URL`          | Variable                           | Exact `VITE_APP_URL`; its origin must match `APP_EXPECTED_URL`.                          |
-| `APP_EXPECTED_API_URL`               | Variable                           | Exact `VITE_API_URL` and expected staging/production API origin. Must be absolute HTTPS. |
-| `APP_EXPECTED_SUPABASE_URL`          | Variable                           | Exact `VITE_SUPABASE_URL` and expected Supabase Auth URL. Must be absolute HTTPS.        |
-| `APP_EXPECTED_VITE_SIGNUP`           | Variable                           | Exact approved `VITE_FEATURE_SIGNUP` value (`false` for the private beta).               |
-| `APP_FORBIDDEN_API_URL`              | Variable                           | The other environment's API URL; must not appear in the compiled assets.                 |
-| `APP_FORBIDDEN_SUPABASE_URL`         | Variable                           | The other environment's Supabase URL; must not appear in compiled assets.                |
-| `STORYBOOK_EXPECTED_URL`             | Variable                           | Intended HTTPS Storybook domain for this Environment.                                    |
+| Name                                 | Type                               | Purpose                                                                                                                                                               |
+| ------------------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VERCEL_TOKEN_APP`                   | Secret                             | Project-scoped token for the application Vercel project.                                                                                                              |
+| `VERCEL_TOKEN_STORYBOOK`             | Secret                             | Separate project-scoped token for the Storybook project.                                                                                                              |
+| `VERCEL_PROTECTION_BYPASS_APP`       | Secret, when protection is enabled | App-only Protection Bypass for Automation value for smoke requests.                                                                                                   |
+| `VERCEL_PROTECTION_BYPASS_STORYBOOK` | Secret, when protection is enabled | Storybook-only Protection Bypass for Automation value.                                                                                                                |
+| `VERCEL_ORG_ID`                      | Variable                           | Vercel account/team ID owning both projects.                                                                                                                          |
+| `VERCEL_PROJECT_ID_APP`              | Variable                           | Application project ID.                                                                                                                                               |
+| `VERCEL_PROJECT_ID_STORYBOOK`        | Variable                           | Separate Storybook project ID.                                                                                                                                        |
+| `APP_EXPECTED_URL`                   | Variable                           | Intended HTTPS app deployment/domain URL for this Environment.                                                                                                        |
+| `APP_EXPECTED_VITE_APP_URL`          | Variable                           | Exact `VITE_APP_URL`; its origin must match `APP_EXPECTED_URL`.                                                                                                       |
+| `APP_EXPECTED_API_URL`               | Variable                           | Exact `VITE_API_URL` and expected staging/production API origin. Must be absolute HTTPS.                                                                              |
+| `APP_EXPECTED_SUPABASE_URL`          | Variable                           | Exact `VITE_SUPABASE_URL` and expected Supabase Auth URL. Must be absolute HTTPS.                                                                                     |
+| `APP_EXPECTED_VITE_SIGNUP`           | Variable                           | Exact approved `VITE_FEATURE_SIGNUP` value (`false` for the private beta).                                                                                            |
+| `APP_FORBIDDEN_API_URL`              | Variable                           | Other environment API URL; when configured it must not appear in compiled assets. Optional for staging until production is provisioned; required for production.      |
+| `APP_FORBIDDEN_SUPABASE_URL`         | Variable                           | Other environment Supabase URL; when configured it must not appear in compiled assets. Optional for staging until production is provisioned; required for production. |
+| `STORYBOOK_EXPECTED_URL`             | Variable                           | Intended HTTPS Storybook domain for this Environment.                                                                                                                 |
 
 The Vercel Preview environment must have a `staging` branch-specific
 configuration, including its own `VITE_APP_URL`, API URL, Supabase URL,
 public anon key, and Signup flag. The production project environment must
 contain its own corresponding values. The workflow checks the pulled app
-variables before build and checks compiled JS/CSS for both expected and
-opposite-environment API/Auth URLs after deployment. Unknown `VITE_*` values
-and a Supabase JWT with the `service_role` claim fail the build/deploy gate.
-No anon key, private environment value, deployment token, or bypass secret is
-written to a report.
+variables before build, and the deployment smoke test verifies that compiled
+JavaScript/CSS contain the expected API/Auth URLs. It checks each configured
+opposite-environment URL independently and rejects it if it appears in the
+compiled application. Until production is provisioned, staging may omit
+`APP_FORBIDDEN_API_URL` and/or `APP_FORBIDDEN_SUPABASE_URL`; the deployment
+result and job summary explicitly mark each unavailable check as
+`not-performed`, including the missing variable name. This is a reported
+coverage limitation, not a successful isolation check. Production app
+deployments require both opposite-environment URLs and fail before invoking
+the Vercel CLI if either is absent. Staging still requires its expected API
+and Supabase Auth URLs. Unknown `VITE_*` values and a Supabase JWT with the
+`service_role` claim fail the build/deploy gate. No anon key, private
+environment value, deployment token, or bypass secret is written to a report.
 
 Vercel tokens are personal access tokens. Use a separate token scoped to one
 project for each Vercel project, with an expiration and an owner who can
