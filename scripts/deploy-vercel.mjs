@@ -405,16 +405,27 @@ const loadConfig = () => {
         expectedUrl: expectedUrl ? validateUrl(expectedUrl, 'Expected deployment URL') : undefined,
         smokeTests: {},
         actualCommit: undefined,
+        actualOrganizationId: undefined,
+        actualProjectId: undefined,
         failure: undefined,
     }
 
     if (!['staging', 'production'].includes(environment)) {
         throw new Error('DEPLOYMENT_ENVIRONMENT must be staging or production.')
     }
-    if (!projectSuffix || !config.projectId || !config.orgId || !process.env.VERCEL_TOKEN) {
+    if (
+        !projectSuffix ||
+        !config.projectId ||
+        !config.orgId ||
+        !process.env.VERCEL_TOKEN ||
+        !process.env.VERCEL_PROJECT_ID
+    ) {
         throw new Error(
             'Vercel project ID, organization ID, and deployment credentials are required.',
         )
+    }
+    if (process.env.VERCEL_PROJECT_ID !== config.projectId) {
+        throw new Error(`VERCEL_PROJECT_ID does not match the configured ${project} project ID.`)
     }
     if (!/^[a-f0-9]{40}$/i.test(config.requestedCommit ?? '')) {
         throw new Error('DEPLOYMENT_COMMIT_SHA must be a full commit SHA.')
@@ -474,8 +485,18 @@ const getAliases = (deployment) => {
 }
 
 const verifyInspection = (inspection, config, deploymentUrl) => {
+    config.actualProjectId = inspection.projectId
+    config.actualOrganizationId = inspection.ownerId
+    config.deploymentStatus = inspection.readyState ?? inspection.status ?? 'unknown'
+    if (inspection.projectId !== config.projectId) {
+        throw new Error('Vercel deployment project ID does not match the selected project.')
+    }
+    if (inspection.ownerId !== config.orgId) {
+        throw new Error(
+            'Vercel deployment organization ID does not match the selected organization.',
+        )
+    }
     if (inspection.readyState !== 'READY') {
-        config.deploymentStatus = inspection.readyState ?? inspection.status ?? 'unknown'
         throw new Error(`Deployment did not reach READY (observed ${config.deploymentStatus}).`)
     }
     config.deploymentStatus = inspection.readyState
@@ -514,10 +535,6 @@ const run = async () => {
             '--prebuilt',
             '--yes',
             '--json',
-            '--project',
-            config.projectId,
-            '--scope',
-            config.orgId,
             '--meta',
             'githubDeployment=1',
             '--meta',
@@ -559,6 +576,8 @@ const run = async () => {
                 config.deploymentStatus = observed.readyState ?? observed.status ?? 'unknown'
                 config.actualCommit =
                     observed.meta?.githubCommitSha ?? observed.meta?.githubCommitSHA
+                config.actualProjectId = observed.projectId
+                config.actualOrganizationId = observed.ownerId
             }
             throw new Error(
                 'Vercel deployment inspection failed; review its state in the Vercel dashboard.',
@@ -621,8 +640,12 @@ const run = async () => {
         const report = {
             targetEnvironment: config.environment,
             project: config.project,
+            targetVercelOrganizationId: config.orgId,
+            targetVercelProjectId: config.projectId,
             requestedCommitSha: config.requestedCommit,
             actualDeployedCommitSha: config.actualCommit ?? null,
+            actualVercelOrganizationId: config.actualOrganizationId ?? null,
+            actualVercelProjectId: config.actualProjectId ?? null,
             artifactSha256: config.artifactHash ?? null,
             vercelDeploymentId: config.deploymentId ?? null,
             deploymentStatus: config.deploymentStatus,
@@ -645,8 +668,12 @@ const run = async () => {
                     `## Vercel ${config.project} deployment`,
                     '',
                     `- Target environment: ${report.targetEnvironment}`,
+                    `- Target Vercel organization: ${report.targetVercelOrganizationId}`,
+                    `- Target Vercel project: ${report.targetVercelProjectId}`,
                     `- Requested commit SHA: ${report.requestedCommitSha}`,
                     `- Actual deployed commit SHA: ${report.actualDeployedCommitSha ?? 'unavailable'}`,
+                    `- Actual Vercel organization: ${report.actualVercelOrganizationId ?? 'unavailable'}`,
+                    `- Actual Vercel project: ${report.actualVercelProjectId ?? 'unavailable'}`,
                     `- Vercel deployment ID: ${report.vercelDeploymentId ?? 'unknown'}`,
                     `- Deployment status: ${report.deploymentStatus}`,
                     `- Artifact SHA-256: ${report.artifactSha256 ?? 'unavailable'}`,

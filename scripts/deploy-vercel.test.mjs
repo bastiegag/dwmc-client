@@ -12,6 +12,7 @@ import { deploymentHelpers } from './deploy-vercel.mjs'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const deployScript = path.join(repositoryRoot, 'scripts/deploy-vercel.mjs')
+const deployWorkflow = path.join(repositoryRoot, '.github/workflows/vercel-deploy.yml')
 const commitSha = 'a'.repeat(40)
 const secret = 'synthetic-vercel-token-never-print'
 
@@ -93,6 +94,7 @@ const createSandbox = async (project, { missingDashboard = false, appBundle } = 
     await writeFile(path.join(sourceDirectory, '.vercel/output/config.json'), '{"version":3}')
 
     const cliLog = path.join(directory, 'cli.jsonl')
+    const targetLog = path.join(directory, 'targets.jsonl')
     const vercelCli = path.join(cliDirectory, 'vercel')
     await writeFile(
         vercelCli,
@@ -100,6 +102,10 @@ const createSandbox = async (project, { missingDashboard = false, appBundle } = 
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(process.env.MOCK_CLI_LOG, JSON.stringify(args) + '\\n')
+fs.appendFileSync(process.env.MOCK_TARGET_LOG, JSON.stringify({
+  orgId: process.env.VERCEL_ORG_ID,
+  projectId: process.env.VERCEL_PROJECT_ID
+}) + '\\n')
 if (args[0] === 'deploy') {
   if (process.env.MOCK_DEPLOY_FAILURE === 'true') process.exit(7)
   console.log(JSON.stringify({ id: 'dpl_synthetic', url: 'deployment-synthetic.vercel.app' }))
@@ -110,6 +116,8 @@ if (args[0] === 'inspect') {
   console.log(JSON.stringify({
     id: 'dpl_synthetic',
     url: 'deployment-synthetic.vercel.app',
+    ownerId: process.env.MOCK_INSPECT_OWNER_ID || process.env.VERCEL_ORG_ID,
+    projectId: process.env.MOCK_INSPECT_PROJECT_ID || process.env.VERCEL_PROJECT_ID,
     readyState: process.env.MOCK_READY_STATE || 'READY',
     target: process.env.MOCK_TARGET || (process.env.DEPLOYMENT_ENVIRONMENT === 'production' ? 'production' : 'preview'),
     meta: { githubCommitSha: process.env.DEPLOYMENT_COMMIT_SHA },
@@ -139,6 +147,7 @@ process.exit(9)
         VERCEL_ORG_ID: 'team_synthetic',
         VERCEL_PROJECT_ID_APP: 'prj_app_synthetic',
         VERCEL_PROJECT_ID_STORYBOOK: 'prj_storybook_synthetic',
+        VERCEL_PROJECT_ID: project === 'app' ? 'prj_app_synthetic' : 'prj_storybook_synthetic',
         VERCEL_TOKEN: secret,
         VERCEL_PROTECTION_BYPASS_APP: 'synthetic-app-bypass',
         VERCEL_PROTECTION_BYPASS_STORYBOOK: 'synthetic-storybook-bypass',
@@ -150,10 +159,12 @@ process.exit(9)
         APP_FORBIDDEN_API_URL: 'https://api.production.example',
         APP_FORBIDDEN_SUPABASE_URL: 'https://auth.production.example',
         MOCK_CLI_LOG: cliLog,
+        MOCK_TARGET_LOG: targetLog,
         GITHUB_STEP_SUMMARY: path.join(directory, 'summary.md'),
     }
     return {
         cliLog,
+        targetLog,
         directory,
         environment,
         server,
@@ -184,6 +195,21 @@ const execute = (sandbox, environmentOverrides = {}, unsetEnvironmentVariables =
 const readReport = async (sandbox) =>
     JSON.parse(await readFile(sandbox.environment.DEPLOYMENT_RESULT_PATH, 'utf8'))
 
+test('both deployment jobs select their own Vercel project through environment IDs without linking', async () => {
+    const workflow = await readFile(deployWorkflow, 'utf8')
+    const applicationJob = workflow.slice(
+        workflow.indexOf('    deploy-application:'),
+        workflow.indexOf('    deploy-storybook:'),
+    )
+    const storybookJob = workflow.slice(workflow.indexOf('    deploy-storybook:'))
+
+    assert.match(applicationJob, /VERCEL_PROJECT_ID: \$\{\{ vars\.VERCEL_PROJECT_ID_APP \}\}/)
+    assert.match(storybookJob, /VERCEL_PROJECT_ID: \$\{\{ vars\.VERCEL_PROJECT_ID_STORYBOOK \}\}/)
+    assert.doesNotMatch(workflow, /vercel link\b/)
+    assert.match(applicationJob, /VERCEL_CLI_PATH" pull/)
+    assert.match(applicationJob, /VERCEL_CLI_PATH" build/)
+})
+
 test('the executable deployment entry point deploys a validated prebuilt app and reports smoke tests without credentials', async (t) => {
     const sandbox = await createSandbox('app')
     t.after(() => sandbox.cleanup())
@@ -197,8 +223,12 @@ test('the executable deployment entry point deploys a validated prebuilt app and
         .map((line) => JSON.parse(line))
 
     assert.equal(report.result, 'passed')
+    assert.equal(report.targetVercelOrganizationId, 'team_synthetic')
+    assert.equal(report.targetVercelProjectId, 'prj_app_synthetic')
     assert.equal(report.requestedCommitSha, commitSha)
     assert.equal(report.actualDeployedCommitSha, commitSha)
+    assert.equal(report.actualVercelOrganizationId, 'team_synthetic')
+    assert.equal(report.actualVercelProjectId, 'prj_app_synthetic')
     assert.equal(report.vercelDeploymentId, 'dpl_synthetic')
     assert.equal(report.deploymentStatus, 'READY')
     assert.match(report.artifactSha256, /^[a-f0-9]{64}$/)
@@ -214,6 +244,12 @@ test('the executable deployment entry point deploys a validated prebuilt app and
         supabase: { status: 'passed' },
     })
     assert.equal(calls.filter((args) => args[0] === 'deploy').length, 1)
+    assert.equal(
+        calls.some((args) => args[0] === 'link'),
+        false,
+    )
+    assert(!calls.flat().includes('--project'))
+    assert(!calls.flat().includes('--scope'))
     assert(calls[0].includes('--prebuilt'))
     assert(calls[0].includes('--environment=preview'))
     assert(calls[0].includes(`githubCommitSha=${commitSha}`))
@@ -221,6 +257,12 @@ test('the executable deployment entry point deploys a validated prebuilt app and
     assert(!JSON.stringify(report).includes(secret))
     assert(!result.stdout.includes(secret))
     assert(sandbox.server.requests.every((request) => request.bypass === 'synthetic-app-bypass'))
+    const targets = (await readFile(sandbox.targetLog, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    assert(targets.every((target) => target.orgId === 'team_synthetic'))
+    assert(targets.every((target) => target.projectId === 'prj_app_synthetic'))
 })
 
 test('staging succeeds without unprovisioned opposite-environment URLs and reports skipped checks', async (t) => {
@@ -339,6 +381,46 @@ test('failed Vercel deployments retain the observed terminal status and commit S
     assert(!JSON.stringify(report).includes(secret))
 })
 
+test('deployment inspection rejects a different project or organization', async (t) => {
+    for (const [override, actualValue, reportKey, message] of [
+        [
+            { MOCK_INSPECT_PROJECT_ID: 'prj_other_synthetic' },
+            'prj_other_synthetic',
+            'actualVercelProjectId',
+            /project ID does not match/,
+        ],
+        [
+            { MOCK_INSPECT_OWNER_ID: 'team_other_synthetic' },
+            'team_other_synthetic',
+            'actualVercelOrganizationId',
+            /organization ID does not match/,
+        ],
+    ]) {
+        const sandbox = await createSandbox('app')
+        t.after(() => sandbox.cleanup())
+
+        const result = await execute(sandbox, override)
+        const report = await readReport(sandbox)
+
+        assert.equal(result.code, 1)
+        assert.equal(report[reportKey], actualValue)
+        assert.match(report.failure, message)
+        assert.equal(sandbox.server.requests.length, 0)
+        assert(!JSON.stringify(report).includes(secret))
+    }
+})
+
+test('deployment fails before CLI use when VERCEL_PROJECT_ID conflicts with the selected project', async (t) => {
+    const sandbox = await createSandbox('app')
+    t.after(() => sandbox.cleanup())
+
+    const result = await execute(sandbox, { VERCEL_PROJECT_ID: 'prj_other_synthetic' })
+
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /VERCEL_PROJECT_ID does not match the configured app project ID/)
+    await assert.rejects(readFile(sandbox.cliLog), { code: 'ENOENT' })
+})
+
 test('a deployment for the wrong Vercel target fails before domain and smoke checks', async (t) => {
     const sandbox = await createSandbox('app')
     t.after(() => sandbox.cleanup())
@@ -381,9 +463,18 @@ test('the executable deployment entry point validates isolated Storybook routes 
         entryAndSecurityHeaders: 'passed',
         representativeStoryAndAsset: 'passed',
     })
+    assert.equal(report.targetVercelProjectId, 'prj_storybook_synthetic')
+    assert.equal(report.actualVercelOrganizationId, 'team_synthetic')
+    assert.equal(report.actualVercelProjectId, 'prj_storybook_synthetic')
     assert(sandbox.server.requests.some((request) => request.path.startsWith('/iframe.html?id=')))
     assert(!JSON.stringify(report).includes('synthetic-storybook-bypass'))
     assert(!JSON.stringify(report).includes(secret))
+    const targets = (await readFile(sandbox.targetLog, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    assert(targets.every((target) => target.orgId === 'team_synthetic'))
+    assert(targets.every((target) => target.projectId === 'prj_storybook_synthetic'))
 })
 
 test('smoke GETs have explicit bounded timeouts including response bodies', async () => {
