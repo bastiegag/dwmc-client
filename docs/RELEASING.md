@@ -4,12 +4,12 @@
 the stable production branch. Their intended deployment roles and current
 infrastructure status are documented in [Deployment](deployment.md).
 
-No Vercel credentials, project/environment settings, production API origin, or
-beta release process are verified. The repository includes an opt-in
-GitHub Actions workflow that builds and deploys prebuilt Vercel artifacts; its
-automatic staging activation flag remains off until the documented cutover.
-This is not evidence that a staging or production deployment has completed.
-See [Deployment](deployment.md) for configuration and release safeguards and
+The maintainer-confirmed staging deployment results and remaining automatic
+deployment check are recorded in [Deployment](deployment.md). Production
+Vercel credentials, project/environment settings, API origin, and the beta
+release process are not verified. The repository's Vercel workflow builds and
+deploys prebuilt artifacts, but the configured staging activation variable is
+not evidence that an automatic deployment has completed. See
 [Security](security.md) for the audit limitations.
 
 ## Local Workflow
@@ -34,10 +34,11 @@ on pull requests to either branch.
 
 The CI workflows remain validation-only and their required status-check names
 are unchanged. A separate workflow_run deployment workflow can deploy staging
-after successful push CI when its activation flag is enabled. Production is a
-protected manual deployment from a validated current `main` revision. Neither
-path is configured or live-verified; follow [Deployment](deployment.md)
-before any release.
+after successful push CI when the repository activation variable is enabled;
+the maintainer confirms it is set, but automatic execution remains
+unverified. Production is intended to be a protected manual deployment from a
+validated current `main` revision and remains unverified. Follow
+[Deployment](deployment.md) before any release.
 
 ## Quality Gate
 
