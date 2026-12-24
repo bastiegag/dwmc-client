@@ -13,8 +13,9 @@
 
 ## Branch and pull request workflow
 
-- `staging` is the default GitHub branch and integration branch. It is not
-  currently a configured deployment environment.
+- `staging` is the default GitHub branch, integration branch, and configured
+  Vercel staging deployment environment. Automatic deployment verification is
+  still outstanding.
 - `main` is the stable production branch; do not use it as the integration
   branch.
 - Create short-lived `feat/*`, `fix/*`, `docs/*`, and `ci/*` branches from
@@ -29,12 +30,14 @@
   same fix back into `staging`; run the applicable CI checks there and resolve
   any divergence before the next release.
 
-CI validates pull requests and pushes on both permanent branches. A separate,
-disabled-by-default workflow can deploy validated Vercel staging builds and
-supports protected manual production releases; it does not run for pull
-requests. See [Development and Releases](RELEASING.md) for the quality gate and
-[Deployment](deployment.md) for the current hosting status, release
-validation, safe cutover, and rollback guidance.
+CI validates pull requests and pushes on both permanent branches. A separate
+workflow can deploy validated Vercel staging builds after successful push CI
+when the repository activation variable is `true`; the maintainer confirms it
+is set, but automatic deployment has not yet been verified. The workflow does
+not run for pull requests and supports protected manual production releases
+once production is provisioned. See [Development and Releases](RELEASING.md)
+for the quality gate and [Deployment](deployment.md) for current hosting
+status, release validation, safe cutover, and rollback guidance.
 
 ### HTTP development and physical mobile testing
 
