@@ -5,11 +5,14 @@
 The frontend is local-first V1. `staging` is the GitHub default branch and
 integration branch; `main` is reserved for stable production releases. The
 repository now contains an opt-in GitHub Actions workflow for prebuilt Vercel
-application and Storybook deployments. Its automatic staging activation flag
-is not enabled here, and no Vercel credentials, Environment settings, project
-IDs, domains, or deployment results were accessed or changed during this
-implementation. No live staging or production URL is verified in this
-repository. Local addresses such as `http://localhost:5182` (frontend) and
+application and Storybook deployments. The maintainer confirms that manual
+GitHub Actions deployments succeeded for both projects, REST deployment
+inspection and smoke tests passed, and the Storybook domain is associated with
+staging. Custom Ignored Build Step rules are configured in both Vercel projects.
+Automatic GitHub Actions deployment and preservation of PR previews after the
+cutover remain unverified. The automatic staging activation flag remains
+disabled. This documentation update does not change remote settings. Local
+addresses such as `http://localhost:5182` (frontend) and
 `http://localhost:3000` (API) are development-only, not staging URLs.
 
 The repository has a `vercel.json` SPA rewrite, but that file alone does not
@@ -21,21 +24,21 @@ Separate staging and production Supabase projects have not been verified. Do
 not infer deployed infrastructure from a successful build or from the presence
 of provider-specific routing configuration.
 
-| Capability                    | Intended strategy                                               | Status                                                                                     |
-| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Frontend development branches | Vercel Git Preview deployments                                  | Preserve existing PR previews; project linkage and deployed URLs need manual verification. |
-| Frontend staging              | GitHub Actions prebuilt deployment to Vercel Preview            | Workflow implemented; activation flag defaults off; no live verification.                  |
-| Backend staging               | Render deployment after successful CI                           | Planned; no verified Render service or public API URL.                                     |
-| Supabase                      | Separate staging and future production projects                 | Planned; project separation and redirect settings are not verified.                        |
-| Database migrations           | Reviewed and applied separately from backend runtime deployment | Required deployment boundary; remote migration automation is not configured.               |
-| Production release            | Manual GitHub Actions deployment from validated `main`          | Workflow implemented; protected Environment and Vercel project are unverified.             |
-| Versioning                    | Semantic version, Git tag, and GitHub Release                   | Planned; no release/tag workflow or published release.                                     |
-| Storybook                     | Separate public Vercel project                                  | Reported deployed; URL and response headers need verification.                             |
+| Capability                    | Intended strategy                                               | Status                                                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Frontend development branches | Vercel Git Preview deployments                                  | PR-preview behavior after the configured cutover rules remains unverified.                                                                 |
+| Frontend staging              | GitHub Actions prebuilt deployment to Vercel Preview            | Manual deployment, REST inspection, and smoke tests passed; automatic deployment remains unverified.                                       |
+| Backend staging               | Render deployment after successful CI                           | Planned; no verified Render service or public API URL.                                                                                     |
+| Supabase                      | Separate staging and future production projects                 | Planned; project separation and redirect settings are not verified.                                                                        |
+| Database migrations           | Reviewed and applied separately from backend runtime deployment | Required deployment boundary; remote migration automation is not configured.                                                               |
+| Production release            | Manual GitHub Actions deployment from validated `main`          | Workflow implemented; protected Environment and Vercel project are unverified.                                                             |
+| Versioning                    | Semantic version, Git tag, and GitHub Release                   | Planned; no release/tag workflow or published release.                                                                                     |
+| Storybook                     | Separate public Vercel project                                  | Manual deployment, REST inspection, and smoke tests passed; its domain is associated with staging. PR-preview behavior remains unverified. |
 
-The workflow deliberately does not provision remote infrastructure. Obtain
-and verify the actual service URLs, project/environment assignments, and
-protection settings before enabling deployments or referring to any
-deployment as available.
+The workflow deliberately does not provision remote infrastructure. The
+maintainer-confirmed results below establish successful manual staging runs,
+not automatic operation or PR-preview preservation after the cutover. Production
+infrastructure remains unverified.
 
 ## GitHub Actions Vercel deployment workflow
 
@@ -129,17 +132,19 @@ tokens, and protection-bypass values are never included in reports.
   null Preview target handling, rate limits, authentication failures, body
   timeouts, terminal states, aliases, and production promotion. These tests
   make no Vercel requests and create no deployments.
-- **Deployed verification:** not performed. The reported staging deployment
-  reached the inspection step but its report showed actual owner/project as
-  unavailable. No credentials were used and no replacement deployment was
-  created for this fix.
-- **Outstanding manual check/release blocker:** an authorized operator must
-  reconcile and inspect the already-created staging deployment by its ID (or
-  find it by the exact requested SHA and branch metadata), then verify its
-  owner, project, SHA, readiness, Preview target, and assigned staging domain
-  using the procedure below. Do not create another deployment to perform this
-  check. Automatic staging acceptance remains unverified until that evidence
-  is recorded.
+- **Deployed verification (maintainer-confirmed):** manual GitHub Actions
+  deployments succeeded for both the application and Storybook. REST
+  deployment inspection and smoke tests passed for both; the Storybook domain
+  is associated with staging. Custom Ignored Build Step rules have been
+  configured in both Vercel projects.
+- **Outstanding manual checks/release blocker:** automatic GitHub Actions
+  deployment has not yet been verified, and PR previews have not yet been
+  confirmed to remain available after the cutover. Verify that the configured
+  Ignored Build Step rules skip the intended branch deployments while allowing
+  PR preview deployments, then verify a successful automatic post-merge staging
+  deployment. Until this evidence is recorded, staging cutover acceptance is
+  incomplete. Do not create another deployment merely to repeat the already
+  successful manual deployment checks.
 
 ### Vercel CLI dependency audit and overrides
 
@@ -328,9 +333,10 @@ scope or retry deployment creation.
 
 ### Safe cutover and previews
 
-The remote Vercel Git settings are intentionally untouched. The workflow
-activation flag remains unset/false until both manual Vercel deployments have
-passed staging acceptance and the cutover is ready:
+The maintainer reports that custom Ignored Build Step rules are configured in
+both Vercel projects. This documentation update does not change those settings.
+The workflow activation flag remains unset/false until the ignored-build
+behavior and PR-preview preservation are verified and the cutover is ready:
 
 1. Provision and verify the two projects, branch/environment variables,
    protected GitHub Environments, project-scoped tokens, URLs, and optional
@@ -345,9 +351,9 @@ passed staging acceptance and the cutover is ready:
    routes/assets, expected API/Auth values, and Storybook CSP/headers and story
    rendering. Resolve any protection issue through an authorized
    project-specific bypass secret, not by weakening protection.
-3. Only after that manual workflow deployment passes acceptance, set **Ignored
-   Build Step** in both Vercel projects to skip branch pushes to `staging` and
-   `main` while explicitly allowing PRs:
+3. The maintainer reports that custom **Ignored Build Step** rules have been
+   configured in both Vercel projects. Verify that each rule skips branch
+   pushes to `staging` and `main` while explicitly allowing PRs:
 
     ```sh
     if [ -n "${VERCEL_GIT_PULL_REQUEST_ID:-}" ]; then exit 1; fi
@@ -358,16 +364,17 @@ passed staging acceptance and the cutover is ready:
     ```
 
     Vercel treats exit 0 as skip and exit 1 as continue. Apply and verify this
-    setting separately to each project. It prevents provider and workflow
-    deployments from racing or duplicating branch releases, while PR previews
+    Verify the configured rules separately in each project; configuration
+    alone does not prove that branch deployments are skipped or PR previews
     continue. Do not use `git.deploymentEnabled: false`, which would suppress
     the previews this transition must preserve.
 
 4. After verifying the ignored-build behavior and confirming PR previews still
-   deploy, set the repository variable
-   `VERCEL_GHA_DEPLOY_ENABLED=true`. Future successful post-merge staging CI
-   runs then trigger the same validated prebuilt deployment workflow. Verify
-   the first automatic run before treating automatic operation as accepted.
+   deploy, set the repository variable `VERCEL_GHA_DEPLOY_ENABLED=true`.
+   Future successful post-merge staging CI runs then trigger the same
+   validated prebuilt deployment workflow. Verify the first automatic run
+   before treating automatic operation as accepted. These checks remain
+   outstanding.
 5. Keep automatic production deployment disabled. Provision and protect
    production separately; test a manual `main` deployment and rollback under
    the production release procedure before approving production use.
