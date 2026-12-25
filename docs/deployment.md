@@ -11,9 +11,16 @@ inspection and smoke tests passed, and the Storybook domain is associated with
 staging. The maintainer also confirms the corrected single-line Ignored Build
 Step command is configured in both Vercel projects and Vercel PR previews
 succeeded after that change. The GitHub repository variable
-`VERCEL_GHA_DEPLOY_ENABLED` is set to `true`; automatic GitHub Actions
-deployment has not yet been verified. This documentation update does not
-change remote settings. Local addresses such as `http://localhost:5182`
+`VERCEL_GHA_DEPLOY_ENABLED` is set to `true`. Issue #14 records successful
+automatic deployment run
+[#51622475384](https://github.com/bastiegag/dwmc-client/actions/runs/51622475384)
+for the exact staging SHA
+[`fab3b2d33253bd0050b09af8a1109bf046988689`](https://github.com/bastiegag/dwmc-client/commit/fab3b2d33253bd0050b09af8a1109bf046988689);
+both app and Storybook jobs reported that SHA, their expected identities and
+domains, and passing smoke tests. The maintainer also confirmed that no
+duplicate native Vercel deployments occurred. This evidence is specific to
+that SHA; it is not evidence for a different release candidate. This update
+does not change remote settings. Local addresses such as `http://localhost:5182`
 (frontend) and `http://localhost:3000` (API) are development-only, not staging
 URLs.
 
@@ -29,18 +36,19 @@ from the presence of provider-specific routing configuration.
 | Capability                    | Intended strategy                                               | Status                                                                                                                                        |
 | ----------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Frontend development branches | Vercel Git Preview deployments                                  | Maintainer confirms PR previews succeeded after the corrected Ignored Build Step command was configured.                                      |
-| Frontend staging              | GitHub Actions prebuilt deployment to Vercel Preview            | Manual deployment, REST inspection, and smoke tests passed; automatic deployment remains unverified.                                          |
+| Frontend staging              | GitHub Actions prebuilt deployment to Vercel Preview            | Manual deployment passed; automatic run #51622475384 passed for SHA fab3b2d33253bd0050b09af8a1109bf046988689 only.                            |
 | Backend staging               | Render deployment after successful CI                           | Planned; no verified Render service or public API URL.                                                                                        |
 | Supabase                      | Separate staging and future production projects                 | Planned; project separation and redirect settings are not verified.                                                                           |
 | Database migrations           | Reviewed and applied separately from backend runtime deployment | Required deployment boundary; remote migration automation is not configured.                                                                  |
-| Production release            | Manual GitHub Actions deployment from validated `main`          | Workflow implemented; protected Environment and Vercel project are unverified.                                                                |
-| Versioning                    | Semantic version, Git tag, and GitHub Release                   | Planned; no release/tag workflow or published release.                                                                                        |
+| Production release            | Manual GitHub Actions deployment from validated `main`          | Read-only release preview implemented; protected Environment, targets, and production checks are not verified.                                |
+| Versioning                    | Semantic version, Git tag, and GitHub Release                   | Preview only; no tag or release workflow has created a release.                                                                               |
 | Storybook                     | Separate public Vercel project                                  | Manual deployment, REST inspection, and smoke tests passed; its staging domain is configured and PR previews succeeded after the rule change. |
 
 The workflow deliberately does not provision remote infrastructure. The
-maintainer-confirmed results below establish successful manual staging runs
-and PR previews after the Ignored Build Step change, but not automatic workflow
-operation. Production infrastructure remains unverified.
+maintainer-confirmed results establish manual staging runs, PR previews, and
+one successful automatic run for the exact SHA above. Do not generalize that
+run to another SHA or to production. Production infrastructure remains
+unverified.
 
 ## GitHub Actions Vercel deployment workflow
 
@@ -126,13 +134,14 @@ tokens, and protection-bypass values are never included in reports.
   API response is now the source for those checks. The Vercel launcher can
   select a platform-native binary, so deployment verification does not depend
   on the CLI's inspection formatting.
-- **Automated local validation:** `npm run test:vercel-deploy` passed (39
-  tests), and `npm run validate` passed (format, lint, dependency checks,
-  type-check, 311 Vitest files / 1,760 tests, deployment regressions, app
-  build, and Storybook build). Synthetic executable tests cover app and
-  Storybook paths, REST request identity/scope, missing or mismatched fields,
-  null Preview target handling, rate limits, authentication failures, body
-  timeouts, terminal states, aliases, and production promotion. These tests
+- **Automated local validation:** `npm run test:vercel-deploy` passed (55
+  tests), including the read-only release preview cases. `npm run validate`
+  passed formatting, lint, dependency checks, type-check, 311 Vitest files /
+  1,760 tests, deployment regressions, app build, and Storybook build.
+  Synthetic executable tests cover app and Storybook paths, REST request
+  identity/scope, missing or mismatched fields, null Preview target handling,
+  rate limits, authentication failures, body timeouts, terminal states,
+  aliases, production promotion, and release-preview evidence. These tests
   make no Vercel requests and create no deployments.
 - **Deployed verification (maintainer-confirmed):** manual GitHub Actions
   deployments succeeded for both the application and Storybook. REST
@@ -140,12 +149,14 @@ tokens, and protection-bypass values are never included in reports.
   is associated with staging. The corrected single-line Ignored Build Step
   command is configured in both projects, and PR previews succeeded after the
   change.
-- **Outstanding manual check/release blocker:** the repository variable
-  `VERCEL_GHA_DEPLOY_ENABLED` is configured as `true`, but no successful
-  automatic post-merge staging deployment has yet been verified. Verify the
-  first eligible push-triggered run and its deployed commit before treating
-  automatic operation as accepted. Do not create another deployment merely to
-  repeat the already successful manual deployment checks.
+- **Automatic staging verification:** issue #14 records successful run
+  [#51622475384](https://github.com/bastiegag/dwmc-client/actions/runs/51622475384)
+  for exact SHA
+  [`fab3b2d33253bd0050b09af8a1109bf046988689`](https://github.com/bastiegag/dwmc-client/commit/fab3b2d33253bd0050b09af8a1109bf046988689).
+  Revision validation and both deployment jobs succeeded; the maintainer
+  confirmed the expected projects/domains, smoke tests, and no duplicate
+  native deployments. This is evidence only for that revision, not a standing
+  acceptance of another staging or production SHA.
 
 ### Vercel CLI dependency audit and overrides
 
@@ -259,8 +270,8 @@ smoke request fails safely.
 - **Automatic staging:** after a successful push-triggered CI run on
   `staging`, and only when the repository variable
   `VERCEL_GHA_DEPLOY_ENABLED` is exactly `true`. The maintainer confirms it is
-  currently set to `true` as a repository variable; the first automatic
-  deployment run remains unverified.
+  currently set to `true` as a repository variable. Issue #14 records one
+  successful automatic deployment for the exact SHA listed above.
 - **Manual staging:** use `workflow_dispatch` on `staging`, choose `staging`,
   and enter the full current `staging` tip SHA. This path is independent of the
   repository activation variable.
@@ -343,9 +354,10 @@ scope or retry deployment creation.
 The maintainer confirms that the corrected single-line Ignored Build Step
 command is configured in both Vercel projects and that Vercel PR previews
 succeeded after the change. The repository variable
-`VERCEL_GHA_DEPLOY_ENABLED` is set to `true`. Automatic staging deployment
-itself remains unverified; do not treat the variable setting or successful
-manual/PR deployments as proof that the automatic path works:
+`VERCEL_GHA_DEPLOY_ENABLED` is set to `true`. The automatic workflow succeeded
+for the exact staging SHA recorded above. Do not reuse that result as evidence
+for another revision or for production; require exact-SHA verification for
+each candidate:
 
 1. Provision and verify the two projects, branch/environment variables,
    protected GitHub Environments, project-scoped tokens, URLs, and optional
@@ -375,8 +387,9 @@ manual/PR deployments as proof that the automatic path works:
 4. The maintainer confirms the repository variable
    `VERCEL_GHA_DEPLOY_ENABLED=true` is configured. Future successful
    post-merge staging CI runs should trigger the validated prebuilt deployment
-   workflow. Verify the first automatic run and its deployed commit before
-   treating automatic operation as accepted; this check remains outstanding.
+   workflow. For each candidate, verify its source SHA, app and Storybook
+   projects, domains, and smoke results. Do not dispatch an extra deployment
+   just to repeat already successful evidence.
 5. Keep automatic production deployment disabled. Provision and protect
    production separately; test a manual `main` deployment and rollback under
    the production release procedure before approving production use.
@@ -405,9 +418,8 @@ domains. Do not configure the Storybook project to use the application's
 root SPA output; Storybook's separate Build Output API output owns its routes
 and security headers.
 
-`package.json` declares the package `private` at version `0.1.0`. The intended
-beta target `v1.0.0-beta.1` is not the package's current version and no release
-or deployment is created by this guide.
+`package.json` declares the package `private` at version `0.1.0`. No version
+bump, tag, or release is created by this guide.
 
 ## Build artifact and preview
 
@@ -530,24 +542,38 @@ The intended release sequence is:
 
 1. Complete a reviewed development pull request into `staging` using Squash and
    merge. Require the existing CI checks to pass.
-2. Provision the Vercel and GitHub Environment configuration, follow the
-   manual staging cutover procedure above, then verify the frontend, API,
-   authentication, static assets, SPA routes, response headers, and relevant
-   user flows against the staging Supabase project. Current staging URLs and
-   settings are not verified; do not treat this step as completed until
-   deployment evidence and the manual checks are recorded.
+2. Verify the exact candidate staging deployment and its source SHA. Issue
+   #14 records staging acceptance only for SHA
+   `fab3b2d33253bd0050b09af8a1109bf046988689`; it does not establish evidence
+   for later revisions. Separately validate the frontend, API, authentication,
+   static assets, SPA routes, response headers, and relevant user flows
+   against the staging Supabase project.
 3. Review a release pull request from `staging` to `main`. Confirm required CI
-   checks, staging acceptance, dependency/security findings, release notes,
-   and any database migration plan. Merge with **Create a merge commit**.
+   checks, exact-SHA staging acceptance, dependency/security findings,
+   backend contract evidence, release notes, and any separately reviewed
+   database migration plan. Merge with **Create a merge commit**. Use the
+   read-only release preview in [Releasing](RELEASING.md) to inspect the
+   resulting current `main` merge SHA; it must not be treated as a release or
+   deployment approval.
 4. For a production release, use the protected, manual GitHub Actions
    production path for the successful current `main` commit after production
    infrastructure and approval are in place. Verify the deployed app, API,
    authentication, core flows, monitoring, and rollback. Production automation
    and production infrastructure have not been provisioned or verified.
-5. Once the release process is approved, assign a Semantic Version (SemVer)
-   tag to the release commit and publish corresponding GitHub Release notes.
-   Pre-release versions such as `v1.0.0-beta.1` must be explicitly approved.
-   There is currently no tag or release automation.
+5. Once the release process and deployment acceptance are approved, assign a
+   SemVer tag to the release commit and publish corresponding GitHub Release
+   notes. There is currently no tag or release automation.
+
+The read-only release preview does not gate the existing manual production
+path in `vercel-deploy.yml`: an authorized dispatch on `main` remains a
+separate deployment route. Before production, every deployment path,
+including direct dispatch, must enforce the same protected approval and
+release prerequisites. Those prerequisites include backend contract
+validation, isolated application and Storybook projects/credentials/domains,
+exact prebuilt artifact identity, production signup and API/Auth isolation,
+HTTPS and security headers, production smoke tests, duplicate-deployment
+prevention, and independent recovery if only one project deploys. Never
+promote a Preview artifact to Production.
 
 Database migrations are a separately reviewed operation, not an incidental
 step in starting or replacing the backend runtime. Verify backups, migration
@@ -577,9 +603,9 @@ that accounts for data loss and user impact. Verify authentication, API
 connectivity, core flows, and monitoring after recovery, then record the
 incident and follow-up work.
 
-The package is currently private at `0.1.0`; `v1.0.0-beta.1` remains a planned
-SemVer pre-release target. This documentation does not change versions, create
-tags, publish releases, or modify remote deployment automation or settings.
+The package is currently private at `0.1.0`. This documentation does not
+change versions, create tags, publish releases, or modify remote deployment
+automation or settings.
 
 See [Releasing](RELEASING.md) for the CI quality gate and the
 [performance guide](performance.md) for the production bundle and smoke-test

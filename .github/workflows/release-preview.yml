@@ -1,0 +1,65 @@
+name: Frontend Release Preview
+
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: Exact SemVer version recorded in package.json at the selected main commit
+                required: true
+                type: string
+            source_sha:
+                description: Full SHA of the exact current main tip with successful push checks
+                required: true
+                type: string
+            backend_release_tag:
+                description: Optional published dwmc-api GitHub Release tag to inspect; not compatibility evidence
+                required: false
+                type: string
+            staging_deployment_run_id:
+                description: Optional successful automatic staging Vercel workflow run ID for the release PR source SHA
+                required: false
+                type: string
+
+permissions:
+    contents: read
+    actions: read
+
+jobs:
+    preview:
+        name: Validate and preview frontend release
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - name: Require a staging dispatch
+              if: ${{ github.ref != 'refs/heads/staging' }}
+              run: |
+                  echo 'Run this read-only preview from the staging branch.' >&2
+                  exit 1
+
+            - name: Check out trusted release tooling from staging
+              uses: actions/checkout@v7
+              with:
+                  ref: staging
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Fetch main history and release tags
+              run: git fetch --tags --no-recurse-submodules origin main
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+
+            - name: Validate candidate and write read-only preview
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  GITHUB_REPOSITORY: ${{ github.repository }}
+                  GITHUB_EVENT_NAME: ${{ github.event_name }}
+                  GITHUB_REF_NAME: ${{ github.ref_name }}
+                  RELEASE_VERSION: ${{ inputs.version }}
+                  RELEASE_SOURCE_SHA: ${{ inputs.source_sha }}
+                  BACKEND_RELEASE_TAG: ${{ inputs.backend_release_tag }}
+                  STAGING_DEPLOYMENT_RUN_ID: ${{ inputs.staging_deployment_run_id }}
+                  GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
+              run: node scripts/release-preview.mjs
