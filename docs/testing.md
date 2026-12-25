@@ -55,7 +55,7 @@ Vitest project independently stubs Signup enabled in
 value; a process-level `false` does not change those stories. The regular unit
 tests and production application still use their configured feature flag. Use
 the separate `false` production build command in [Development](development.md)
-to verify the private-beta artifact.
+to verify the Signup-disabled production artifact.
 
 The production-preview regression suite runs
 `npm run test:e2e:production` with `playwright.production.config.ts`. It serves
@@ -212,6 +212,15 @@ compiled environment isolation, and Storybook security headers. These tests
 do not contact Vercel, GitHub, Supabase, or the backend and are not deployed
 verification. The workflow syntax and complete frontend validation results
 must be recorded separately from any live staging acceptance.
+
+The same command runs `scripts/release-preview.test.mjs`, using synthetic
+GitHub responses and Git histories to test current/stale `main` revisions,
+push-only CI/E2E/CodeQL evidence, required build steps, first-release ranges,
+SemVer prereleases, package-version mismatches, duplicate tags, exact staging
+parent matching, partial app/Storybook deployments, and backend release
+identity versus missing contract compatibility. All fixture requests must be
+HTTP `GET`; the tests create no tags, releases, deployments, or artifacts.
+These offline tests are not live staging or production acceptance.
 
 ## Testing Guidelines
 

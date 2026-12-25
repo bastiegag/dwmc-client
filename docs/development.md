@@ -33,11 +33,13 @@
 CI validates pull requests and pushes on both permanent branches. A separate
 workflow can deploy validated Vercel staging builds after successful push CI
 when the repository activation variable is `true`; the maintainer confirms it
-is set, but automatic deployment has not yet been verified. The workflow does
-not run for pull requests and supports protected manual production releases
-once production is provisioned. See [Development and Releases](RELEASING.md)
-for the quality gate and [Deployment](deployment.md) for current hosting
-status, release validation, safe cutover, and rollback guidance.
+is set, and issue #14 records one successful automatic run for the exact
+staging SHA `fab3b2d33253bd0050b09af8a1109bf046988689`. That result is not
+evidence for a different revision. The workflow does not run for pull requests
+and supports manual production dispatch, which remains independent of the
+read-only release preview. See [Development and Releases](RELEASING.md) for the
+quality gate and [Deployment](deployment.md) for current hosting status,
+release validation, safe cutover, and rollback guidance.
 
 ### HTTP development and physical mobile testing
 
