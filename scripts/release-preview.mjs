@@ -13,7 +13,7 @@ const BACKEND_REPOSITORY = 'bastiegag/dwmc-api'
 const REQUEST_TIMEOUT_MS = 10_000
 const SOURCE_SHA_PATTERN = /^[0-9a-f]{40}$/i
 const SEMVER_PATTERN =
-    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 const REQUIRED_PUSH_CHECKS = [
     {
         key: 'ci',
@@ -53,11 +53,22 @@ const parseSemVer = (version) => {
     if (typeof version !== 'string') return null
     const match = SEMVER_PATTERN.exec(version)
     if (!match) return null
+    const prerelease = match[4]?.split('.') ?? []
+    if (
+        prerelease.some(
+            (identifier) =>
+                /^\d+$/.test(identifier) &&
+                identifier.length > 1 &&
+                identifier.startsWith('0'),
+        )
+    ) {
+        return null
+    }
     return {
         major: match[1],
         minor: match[2],
         patch: match[3],
-        prerelease: match[4]?.split('.') ?? [],
+        prerelease,
     }
 }
 

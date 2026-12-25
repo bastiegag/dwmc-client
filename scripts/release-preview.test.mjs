@@ -342,6 +342,7 @@ test('rejects invalid event, branch, version, and abbreviated commit inputs', ()
     assert.throws(() => validateReleaseRequest({ ...base, eventName: 'pull_request' }), /manual/)
     assert.throws(() => validateReleaseRequest({ ...base, workflowRef: 'main' }), /staging/)
     assert.throws(() => validateReleaseRequest({ ...base, version: 'v1.0.0' }), /SemVer/)
+    assert.throws(() => validateReleaseRequest({ ...base, version: '1.0.0-01' }), /SemVer/)
     assert.throws(
         () => validateReleaseRequest({ ...base, sourceSha: 'abc123' }),
         /full 40-character/,
