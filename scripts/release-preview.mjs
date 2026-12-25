@@ -57,9 +57,7 @@ const parseSemVer = (version) => {
     if (
         prerelease.some(
             (identifier) =>
-                /^\d+$/.test(identifier) &&
-                identifier.length > 1 &&
-                identifier.startsWith('0'),
+                /^\d+$/.test(identifier) && identifier.length > 1 && identifier.startsWith('0'),
         )
     ) {
         return null
